@@ -72,7 +72,10 @@ export default function HorarioAtencionForm({ value, onChange, onHorarioChange, 
           </label>
           <button type="button" disabled={disabled || !String(propuestas[aviso.campo] ?? aviso.actual).trim()} onClick={() => onConfirmarCorreccion?.(aviso.campo, String(propuestas[aviso.campo] ?? aviso.actual).trim())}>Confirmar esta corrección</button>
           {aviso.tipo === "confirmar" && <p>La aprobación y el guardado de este cambio quedan pendientes de tu confirmación.</p>}
-          {aviso.tipo !== "confirmar" && aviso.sugerencias.length === 0 && <p>No hay una propuesta segura automática. Escribe la corrección que corresponda y confírmala.</p>}
+          {aviso.tipo !== "confirmar" && aviso.sugerencias.length === 0 && <>
+            <p>No hay una propuesta segura automática. Escribe la corrección que corresponda y confírmala.</p>
+            {aviso.ejemplos?.length > 0 && <p><strong>Ejemplos de formato:</strong> {aviso.ejemplos.join("; ")}. Verifica las horas reales antes de confirmar.</p>}
+          </>}
         </div>
       ))}
       {Object.entries(value.horariosOriginalesAdmin || {}).filter(([campo, original]) => original && original !== value[campo]).map(([campo, original]) => {

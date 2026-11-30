@@ -88,8 +88,16 @@ test("solo advierte en administración sobre horarios ambiguos o no interpretabl
   assert.equal(normalizarTextoHorario("6 am a 4 pm"), "6 am a 4 pm");
   assert.equal(normalizarTextoHorario("Todo el día"), "Todo el día");
   for (const texto of ["8-19", "8 a 18", "8am a 6pm", "8:00 a 12:00 y 2:00 a 6:00", "6 am a 4 pm", "8:00 a 16:00"]) {
-    assert.deepEqual(advertenciasHorario({ ...base, lunesViernes: texto, sabado: "No atiende" }), [], texto);
-    assert.equal(analizarHorario(texto).tipo, "correcto", texto);
+    const analisis = analizarHorario(texto);
+    const avisos = advertenciasHorario({ ...base, lunesViernes: texto, sabado: "No atiende" });
+    if (texto === "8:00 a 12:00 y 2:00 a 6:00") {
+      assert.equal(analisis.tipo, "sugerencia", texto);
+      assert.equal(avisos[0].tipo, "sugerencia", texto);
+      assert.equal(erroresHorarioParaAprobar({ ...base, lunesViernes: texto, sabado: "No atiende" }).lunesViernes, undefined);
+    } else {
+      assert.deepEqual(avisos, [], texto);
+      assert.equal(analisis.tipo, "correcto", texto);
+    }
   }
   const ambiguedad = advertenciasHorario({ ...base, lunesViernes: "6-4", sabado: "No atiende" });
   assert.equal(ambiguedad.length, 1);
@@ -146,6 +154,61 @@ test("administración ofrece alternativas explícitas para el rango ambiguo 8 a 
   ]);
   assert.equal(analizarHorario(analisis.sugerencias[0].valor).tipo, "correcto");
   assert.equal(analizarHorario(analisis.sugerencias[1].valor).tipo, "correcto");
+});
+
+test("administración propone lecturas de 12 horas para rangos habituales y conserva el texto original", () => {
+  const casos = [
+    ["De 9 a 12", [["09:00", "12:00"]]],
+    ["9 a 12", [["09:00", "12:00"]]],
+    ["8-12", [["08:00", "12:00"]]],
+    ["8:00 a 12:00", [["08:00", "12:00"]]],
+    ["De 8 a 12 y de 2 a 6", [["08:00", "12:00"], ["14:00", "18:00"]]],
+    ["8 am a 5 pm", [["08:00", "17:00"]]],
+    ["8 de la mañana a 5 de la tarde", [["08:00", "17:00"]]],
+    ["10 pm a 6 am", null],
+    ["De 8 de la noche a 5 de la mañana", null],
+  ];
+  for (const [texto, rangos] of casos) {
+    assert.deepEqual(convertirRangosHorario(texto), rangos, texto);
+    const analisis = analizarHorario(texto);
+    if (rangos) {
+      const horasEscritas = [...texto.matchAll(/\b(\d{1,2})(?::\d{2})?\b/g)].map(([, hora]) => Number(hora));
+      const tienePeriodo = /\d{1,2}\s*(?:am|pm|a\.?\s*m\.?|p\.?\s*m\.?)/i.test(texto) || /de la (?:mañana|tarde|noche)/i.test(texto);
+      const requiereSugerencia = !tienePeriodo && horasEscritas.length > 0 && horasEscritas.every((hora) => hora <= 12);
+      assert.equal(analisis.tipo, requiereSugerencia ? "sugerencia" : "correcto", texto);
+      if (requiereSugerencia) {
+        assert.match(analisis.sugerencias[0].etiqueta, /a\. m\.|p\. m\./, texto);
+        const aviso = advertenciasHorario({ lunesViernes: texto, descansaSemana: "No descansa" })[0];
+        assert.equal(aviso.tipo, "sugerencia", texto);
+        assert.equal(aviso.original, texto, "el texto original debe quedar visible como referencia");
+        assert.equal(erroresHorarioParaAprobar({ lunesViernes: texto, descansaSemana: "No descansa" }).lunesViernes, undefined, "una sugerencia probable no debe bloquear el horario que ya es interpretable");
+      } else {
+        assert.deepEqual(advertenciasHorario({ lunesViernes: texto, descansaSemana: "No descansa" }), [], texto);
+      }
+      assert.equal(analizarHorario(analisis.sugerencias?.[0]?.valor || texto).tipo, "correcto", texto);
+    } else {
+      assert.equal(analisis.tipo, "ambiguo", texto);
+      assert.match(analisis.sugerencias[0].etiqueta, /a\. m\.|p\. m\./, texto);
+      assert.equal(analizarHorario(analisis.sugerencias[0].valor).tipo, "correcto", texto);
+    }
+  }
+  assert.equal(formatearHorarioVisible("De 8 de la mañana a 5 de la tarde"), "8:00 a. m. a 5:00 p. m.");
+  assert.equal(formatearHorarioVisible("De 8 a 12 y de 2 a 6"), "8:00 a. m. a 12:00 p. m. y 2:00 p. m. a 6:00 p. m.");
+});
+
+test("horario nocturno sugiere el día siguiente y texto ilegible ofrece ejemplos sin inventar horas", () => {
+  const nocturno = analizarHorario("10 p. m. a 6 a. m.");
+  assert.equal(nocturno.tipo, "ambiguo");
+  assert.deepEqual(nocturno.sugerencias.map((opcion) => opcion.etiqueta), ["10:00 p. m. a 6:00 a. m. del día siguiente"]);
+
+  const irreconocible = analizarHorario("cuando llegue el cliente");
+  assert.equal(irreconocible.tipo, "no_interpretable");
+  assert.deepEqual(irreconocible.sugerencias, []);
+  assert.ok(irreconocible.ejemplos.some((ejemplo) => ejemplo.includes("8:00 a. m.")));
+  const formulario = { lunesViernes: "cuando llegue el cliente", descansaSemana: "No descansa" };
+  const aviso = advertenciasHorario(formulario)[0];
+  assert.equal(aviso.original, "cuando llegue el cliente");
+  assert.deepEqual(aviso.ejemplos, irreconocible.ejemplos);
 });
 
 test("administración revisa lunes a viernes, sábado, domingo y festivos sin elegir correcciones", () => {

@@ -47,7 +47,7 @@ function aMinutos(hora, periodoInferido = null) {
 }
 
 function parsearRango(segmento) {
-  const texto = segmento.trim();
+  const texto = segmento.trim().replace(/^(?:de|desde)\s+(?=\d)/i, "");
   let partes = texto.match(/^(.+?)\s*(?:-|–|—)\s*(.+)$/);
   if (!partes) partes = texto.match(/^(.+?)\s+a\s+(.+)$/i);
   if (!partes) return null;
@@ -98,7 +98,7 @@ export function convertirRangosHorario(texto) {
   const valor = String(texto || "").trim();
   if (!valor || esHorarioNoAtiende(valor)) return null;
 
-  const segmentos = valor
+  const segmentos = normalizarHorarioVerbal(valor)
     .replace(/[–—]/g, "-")
     .split(/\s*,\s*|\s*;\s*|\s+y\s+/i)
     .map((segmento) => segmento.trim())
@@ -107,6 +107,13 @@ export function convertirRangosHorario(texto) {
 
   const rangos = segmentos.map(parsearRango);
   return rangos.every(Boolean) ? rangos : null;
+}
+
+function normalizarHorarioVerbal(texto) {
+  return String(texto || "")
+    .replace(/\bde la mañana\b/gi, "am")
+    .replace(/\bde la tarde\b/gi, "pm")
+    .replace(/\bde la noche\b/gi, "pm");
 }
 
 export function horarioTieneError(texto) {
@@ -127,18 +134,55 @@ function horarioDescriptivoInterpretable(texto) {
 }
 
 function formatoRangoDecimal(texto) {
-  const coincidencia = String(texto || "").trim().match(/^(\d{1,2})[.,](\d{2})\s*(?:-|a)\s*(\d{1,2})[.,](\d{2})$/i);
+  const valor = String(texto || "").trim();
+  const coincidencia = valor.match(/^(?:de\s+)?(\d{1,2})[.,](\d{2})\s*(?:-|a)\s*(\d{1,2})[.,](\d{2})$/i);
   if (coincidencia) {
     const [, h1, m1, h2, m2] = coincidencia;
     const candidato = `${h1}:${m1} a ${h2}:${m2}`;
     if (convertirRangosHorario(candidato)) return [{ etiqueta: candidato, valor: candidato }];
   }
-  const hasta = String(texto || "").trim().match(/^(\d{1,2}(?::\d{2})?)\s+hasta\s+(\d{1,2}(?::\d{2})?)$/i);
+  const hasta = valor.match(/^(?:de\s+)?(\d{1,2}(?::\d{2})?)\s+hasta\s+(\d{1,2}(?::\d{2})?)$/i);
   if (hasta) {
     const candidato = `${hasta[1]} a ${hasta[2]}`;
     if (convertirRangosHorario(candidato)) return [{ etiqueta: candidato, valor: candidato }];
   }
   return [];
+}
+
+function sugerenciaRangoNocturno(texto) {
+  const normalizado = normalizarHorarioVerbal(String(texto || "").trim());
+  const partes = normalizado.match(/^(?:de\s+)?(\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.?\s*m\.?|p\.?\s*m\.?))\s*(?:a|-)\s*(\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.?\s*m\.?|p\.?\s*m\.?))$/i);
+  if (!partes) return [];
+  const inicio = parsearHora(partes[1]);
+  const fin = parsearHora(partes[2]);
+  if (!inicio?.periodo || !fin?.periodo) return [];
+  const inicioMinutos = aMinutos(inicio);
+  const finMinutos = aMinutos(fin);
+  if (finMinutos > inicioMinutos) return [];
+  const sugerencia = `${formatearHora12(inicioMinutos)} a ${formatearHora12(finMinutos)} del día siguiente`;
+  return [{ etiqueta: sugerencia, valor: sugerencia }];
+}
+
+function formatearHora12(minutos) {
+  const hora24 = Math.floor(minutos / 60) % 24;
+  const minuto = minutos % 60;
+  const sufijo = hora24 >= 12 ? "p. m." : "a. m.";
+  return `${hora24 % 12 || 12}:${String(minuto).padStart(2, "0")} ${sufijo}`;
+}
+
+const EJEMPLOS_HORARIO_ADMIN = [
+  "8:00 a. m. a 12:00 p. m.",
+  "8:00 a. m. a 12:00 p. m. y 2:00 p. m. a 6:00 p. m.",
+  "10:00 p. m. a 6:00 a. m. del día siguiente",
+  "Todo el día o con cita previa, si corresponde",
+];
+
+function sugerenciaProbableRango(rangos) {
+  const valor = rangos.map(([inicio, fin]) => {
+    const aMinutosTotal = (hora) => Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3));
+    return `${formatearHora12(aMinutosTotal(inicio))} a ${formatearHora12(aMinutosTotal(fin))}`;
+  }).join(" y ");
+  return [{ etiqueta: valor, valor }];
 }
 
 function alternativasRangoAmbiguo(texto, rangoInterpretado) {
@@ -170,10 +214,12 @@ export function analizarHorario(texto) {
   const valor = String(texto || "").trim();
   if (!valor || esHorarioNoAtiende(valor)) return { tipo: "correcto", sugerencias: [] };
   if (formatoDiaSiguienteExplicito(valor)) return { tipo: "correcto", sugerencias: [] };
-  if (horarioDescriptivoInterpretable(valor)) return { tipo: "correcto", sugerencias: [] };
 
   const rangos = convertirRangosHorario(valor);
-  const segmentos = valor.replace(/[–—]/g, "-").split(/\s*,\s*|\s*;\s*|\s+y\s+/i);
+  const segmentos = normalizarHorarioVerbal(valor)
+    .replace(/[–—]/g, "-")
+    .split(/\s*,\s*|\s*;\s*|\s+y\s+/i)
+    .map((segmento) => segmento.trim().replace(/^(?:de|desde)\s+(?=\d)/i, ""));
   const partesSinPeriodo = segmentos.length === 1
     ? segmentos[0].match(/^\s*(\d{1,2})(?::\d{2})?\s*(?:-|a)\s*(\d{1,2})(?::\d{2})?\s*$/i)
     : null;
@@ -183,8 +229,18 @@ export function analizarHorario(texto) {
     && Number(partesSinPeriodo[2]) <= 12
     && Number(partesSinPeriodo[2]) <= Number(partesSinPeriodo[1]);
   if (ambiguo) return { tipo: "ambiguo", sugerencias: alternativasRangoAmbiguo(valor, rangos?.[0]) };
-  if (rangos) return { tipo: "correcto", sugerencias: [] };
-  return { tipo: "no_interpretable", sugerencias: formatoRangoDecimal(valor) };
+  if (rangos) {
+    const textoPeriodo = normalizarHorarioVerbal(valor);
+    const tienePeriodoExplicito = /\d{1,2}\s*(?:am|pm|a\.?\s*m\.?|p\.?\s*m\.?)/i.test(textoPeriodo);
+    const horasTexto = segmentos.flatMap((segmento) => [...segmento.matchAll(/\b(\d{1,2})(?::\d{2})?\b/g)].map(([, hora]) => Number(hora)));
+    const soloHorasDoce = horasTexto.length > 0 && horasTexto.every((hora) => hora <= 12);
+    if (!tienePeriodoExplicito && soloHorasDoce) return { tipo: "sugerencia", sugerencias: sugerenciaProbableRango(rangos) };
+    return { tipo: "correcto", sugerencias: [] };
+  }
+  const sugerenciasNocturnas = sugerenciaRangoNocturno(valor);
+  if (sugerenciasNocturnas.length) return { tipo: "ambiguo", sugerencias: sugerenciasNocturnas };
+  if (horarioDescriptivoInterpretable(valor)) return { tipo: "correcto", sugerencias: [] };
+  return { tipo: "no_interpretable", sugerencias: formatoRangoDecimal(valor), ejemplos: EJEMPLOS_HORARIO_ADMIN };
 }
 
 export function horarioEsAmbiguo(texto) {
@@ -196,12 +252,7 @@ export function formatearHorarioVisible(texto) {
   if (!original || analizarHorario(original).tipo === "ambiguo") return original;
   const rangos = convertirRangosHorario(original);
   if (!rangos) return original;
-  const hora12 = (valor) => {
-    const [hora, minuto] = valor.split(":").map(Number);
-    const sufijo = hora >= 12 ? "p. m." : "a. m.";
-    return `${hora % 12 || 12}:${String(minuto).padStart(2, "0")} ${sufijo}`;
-  };
-  return rangos.map(([inicio, fin]) => `${hora12(inicio)} a ${hora12(fin)}`).join(" y ");
+  return rangos.map(([inicio, fin]) => `${formatearHora12(Number(inicio.slice(0, 2)) * 60 + Number(inicio.slice(3)))} a ${formatearHora12(Number(fin.slice(0, 2)) * 60 + Number(fin.slice(3)))}`).join(" y ");
 }
 
 export function normalizarTextoHorario(texto) {
@@ -236,17 +287,20 @@ export function advertenciasHorario(formulario = {}) {
       actual,
       tipo,
       sugerencias: analisis.sugerencias,
+      ejemplos: analisis.ejemplos || [],
       mensaje: pendienteConfirmacion
         ? `Has escrito una modificación para ${etiqueta}. Revisa el texto propuesto y confirma que corresponde al horario real.`
         : analisis.tipo === "ambiguo"
           ? `El horario de ${etiqueta} admite más de una interpretación. La administración debe elegir la que corresponda a la realidad.`
+          : analisis.tipo === "sugerencia"
+            ? `Lectura probable para ${etiqueta}. Comprueba que coincida con el horario real; la sugerencia no se aplicará sin confirmación.`
           : `No se puede interpretar el horario de ${etiqueta}. El formato o las horas no permiten deducir un rango con seguridad.`,
     }];
   });
 }
 
 export function erroresHorarioParaAprobar(formulario = {}) {
-  return Object.fromEntries(advertenciasHorario(formulario).filter((aviso) => aviso.tipo !== "confirmar").map((aviso) => [
+  return Object.fromEntries(advertenciasHorario(formulario).filter((aviso) => ["ambiguo", "no_interpretable"].includes(aviso.tipo)).map((aviso) => [
     aviso.campo,
     aviso.tipo === "ambiguo"
       ? `El horario de ${aviso.etiqueta} admite más de una interpretación. Corrígelo antes de aprobar.`
