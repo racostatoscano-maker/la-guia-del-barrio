@@ -105,6 +105,7 @@ export default function Inscripcion() {
         {formulario.grupo === CATEGORIA_PERSONALIZADA
           ? <>{campo("¿Cuál es su oficio o actividad?", "actividadPersonalizada", { required: true, placeholder: "Ej. Creación de contenido digital" })}{campo("¿Qué hace o qué servicios ofrece?", "descripcion", { required: true, multiline: true, placeholder: "Describe brevemente los productos o servicios" })}</>
           : <>{formulario.grupo && <><SelectorEspecialidades categoria={formulario.grupo} catalogo={catalogo} seleccionadas={formulario.especialidades} onChange={cambiarEspecialidades} error={errores.especialidades} />
+          {formulario.especialidades.length > 0 && <p className="resumen-especialidades-seleccionadas" aria-live="polite"><strong>Seleccionaste:</strong> {formulario.especialidades.join(", ")}</p>}
           {formulario.especialidades.some(esEspecialidadOtros) && campo("¿Qué oficio o servicio ofrece?", "otroEspecialidad", { required: true, placeholder: "Ej. Acompañamiento de adultos mayores a citas médicas" })}</>}
           {campo("Productos o servicios que ofreces", "descripcion", { required: true, multiline: true, placeholder: "Cuéntanos brevemente qué ofreces" })}</>}
         {campo("Celular y WhatsApp", "telefono", { required: true, type: "tel", placeholder: "Ej. 300 000 0000" })}

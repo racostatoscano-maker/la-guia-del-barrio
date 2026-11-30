@@ -229,6 +229,15 @@ export function advertenciasHorario(formulario = {}) {
   });
 }
 
+export function erroresHorarioParaAprobar(formulario = {}) {
+  return Object.fromEntries(advertenciasHorario(formulario).map((aviso) => [
+    aviso.campo,
+    aviso.tipo === "ambiguo"
+      ? `El horario de ${aviso.etiqueta} admite más de una interpretación. Corrígelo antes de aprobar.`
+      : `No se puede interpretar el horario de ${aviso.etiqueta}. Corrígelo antes de aprobar; el texto original se conserva hasta que lo edites.`,
+  ]));
+}
+
 export function validarFormularioNegocio(formulario = {}, catalogo = SUBCATEGORIAS, opciones = {}) {
   const errores = {};
   const requerido = (campo, mensaje) => {

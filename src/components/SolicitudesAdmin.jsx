@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../supabase";
 import { esEspecialidadOtros, SUBCATEGORIAS } from "../data/categorias";
-import { CATEGORIA_PERSONALIZADA, combinarDatosCorregidosSolicitud, datosNegocioDesdeFormulario, formularioDesdeSolicitud, requiereDireccionLocal, validarFormularioNegocio } from "../data/inscripciones";
+import { CATEGORIA_PERSONALIZADA, combinarDatosCorregidosSolicitud, datosNegocioDesdeFormulario, erroresHorarioParaAprobar, formularioDesdeSolicitud, requiereDireccionLocal, validarFormularioNegocio } from "../data/inscripciones";
 import SelectorEspecialidades from "./SelectorEspecialidades";
 import HorarioAtencionForm from "./HorarioAtencionForm";
 import FotoNegocioField from "./FotoNegocioField";
@@ -38,7 +38,10 @@ export default function SolicitudesAdmin({ onAprobada, catalogo = SUBCATEGORIAS 
   const [mensajeGuardado, setMensajeGuardado] = useState("");
   const [avisoBorrador, setAvisoBorrador] = useState("");
   const guardandoRef = useRef(false);
-  const erroresFormulario = formulario ? validarFormularioNegocio(formulario, catalogo) : {};
+  const erroresFormulario = formulario ? {
+    ...validarFormularioNegocio(formulario, catalogo),
+    ...(seleccionada?.estado === "pendiente" ? erroresHorarioParaAprobar(formulario) : {}),
+  } : {};
 
   const actualizarContexto = (vista, estado = estadoVista, solicitudId = null) => {
     guardarContextoSolicitudes(undefined, { vista, seccion: "solicitudes", estadoVista: estado, solicitudId: solicitudId === null ? null : String(solicitudId) });

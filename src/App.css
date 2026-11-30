@@ -702,6 +702,7 @@ textarea {
   .enlace-inscripcion { transition: none; }
 }
 .form-inscripcion { display: grid; gap: 12px; padding: 16px; background: #fff; border-radius: 14px; box-shadow: 0 3px 12px rgba(0, 0, 0, .08); }
+.resumen-especialidades-seleccionadas { margin: -4px 0 2px; padding: 8px 10px; border-left: 3px solid #075cbd; border-radius: 5px; background: #f2f7ff; color: #20466e; font-size: .92rem; line-height: 1.35; }
 .campo-inscripcion { display: grid; gap: 6px; text-align: left; }
 .campo-inscripcion span { font-size: 14px; font-weight: 700; color: #333; }
 .campo-inscripcion input,
