@@ -60,9 +60,42 @@ function claveCategoria(valor) {
     .toLocaleLowerCase("es");
 }
 
+const ALIASES_CATEGORIA = new Map([
+  ["tecnico", "TECNOLOGÍA Y REPARACIONES"],
+  ["tecnicos", "TECNOLOGÍA Y REPARACIONES"],
+  ["tecnicos y reparaciones", "TECNOLOGÍA Y REPARACIONES"],
+  ["restaurante", "ALIMENTOS Y BEBIDAS"],
+  ["restaurantes", "ALIMENTOS Y BEBIDAS"],
+  ["comida", "ALIMENTOS Y BEBIDAS"],
+  ["comidas", "ALIMENTOS Y BEBIDAS"],
+  ["comidas y bebidas", "ALIMENTOS Y BEBIDAS"],
+  ["belleza", "BELLEZA Y CUIDADO PERSONAL"],
+  ["belleza y bienestar", "BELLEZA Y CUIDADO PERSONAL"],
+  ["costura", "CONFECCIÓN Y COSTURA"],
+  ["costurera", "CONFECCIÓN Y COSTURA"],
+  ["costureras", "CONFECCIÓN Y COSTURA"],
+  ["confeccion", "CONFECCIÓN Y COSTURA"],
+  ["confeccion y arreglos", "CONFECCIÓN Y COSTURA"],
+  ["hogar", "HOGAR Y DECORACIÓN"],
+  ["hogar y oficios", "HOGAR Y DECORACIÓN"],
+  ["moda", "MODA, ROPA Y CALZADO"],
+  ["profesional", "PROFESIONALES Y SERVICIOS EMPRESARIALES"],
+  ["profesionales", "PROFESIONALES Y SERVICIOS EMPRESARIALES"],
+  ["tienda", "TIENDAS Y MINIMERCADOS"],
+  ["tiendas", "TIENDAS Y MINIMERCADOS"],
+  ["tiendas y compras", "TIENDAS Y MINIMERCADOS"],
+  ["comercio / tiendas", "TIENDAS Y MINIMERCADOS"],
+  ["transporte", "TRANSPORTE Y DOMICILIOS"],
+]);
+
+export function normalizarGrupoCatalogo(valor) {
+  const clave = claveCategoria(valor);
+  return claveCategoria(ALIASES_CATEGORIA.get(clave) || valor);
+}
+
 export function filtrarCategoriasConNegocios(categorias = [], negocios = []) {
-  const gruposPublicados = new Set(negocios.map((negocio) => claveCategoria(negocio.grupo)));
-  return categorias.filter((categoria) => gruposPublicados.has(claveCategoria(categoria.nombre)));
+  const gruposPublicados = new Set(negocios.map((negocio) => normalizarGrupoCatalogo(negocio.grupo)));
+  return categorias.filter((categoria) => gruposPublicados.has(normalizarGrupoCatalogo(categoria.nombre)));
 }
 
 export async function leerCatalogoPublico(supabase) {

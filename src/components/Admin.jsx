@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useReducer } from "react";
 import { supabase } from "../supabase";
 import SolicitudesAdmin from "./SolicitudesAdmin";
 import { estadoInicialAdminAuth, reducirAdminAuth } from "../data/adminAuth";
-import { esHorarioNoAtiende, formatearHorarioVisible, normalizarTextoHorario, requiereDireccionLocal } from "../data/inscripciones";
+import { confirmarCorreccionHorarioAdmin, correccionesHorarioPendientesConfirmacion, erroresHorarioParaAprobar, esHorarioNoAtiende, formatearHorarioVisible, marcarCorreccionHorarioAdmin, normalizarTextoHorario, requiereDireccionLocal } from "../data/inscripciones";
 import SelectorEspecialidades from "./SelectorEspecialidades";
 import { construirPatchEdicionNegocio, especialidadesDesdeNegocio, resolverTelefonoParaGuardar, telefonoDesdeNegocio, telefonoTieneFormatoValido } from "../data/edicionNegocio";
 import CatalogoAdmin from "./CatalogoAdmin";
@@ -350,6 +350,14 @@ function prepararNegocio(item) {
     // prepararNegocio; si no conservamos horario aquí, se pierde
     // después de la primera carga.
     horario: horario,
+    horariosOriginalesAdmin: horario.horarios_originales_admin || {},
+    horariosReferenciaAdmin: {
+      lunesViernes: item.lunes_viernes ?? item.lunesViernes ?? horario.lunes_viernes ?? "",
+      sabado: item.sabado ?? horario.sabado ?? "",
+      domingo: item.domingo ?? horario.domingo ?? "",
+      horarioFestivos: item.horario_festivos ?? item.horarioFestivos ?? "",
+    },
+    horariosCorreccionPendienteAdmin: {},
   };
 }
 function filaSupabaseANegocio(item) {
@@ -428,6 +436,7 @@ function construirDatosSupabase(item) {
       sabado: horarioSabado,
       domingo: horarioDomingo,
       dias_descanso: diasDescanso,
+      horarios_originales_admin: item.horariosOriginalesAdmin || {},
     },
     festivos_data: festivosGuardados,
     foto_url: item.fotoUrl || "",
@@ -616,7 +625,10 @@ function Admin() {
   const cambiarHorario = (name, value) => {
     setMensajeGuardadoAdmin(null);
     setNegocio((actual) => {
-      const siguiente = { ...actual, [name]: value };
+      const camposTextoHorario = ["lunesViernes", "sabado", "domingo", "horarioFestivos"];
+      const siguiente = camposTextoHorario.includes(name)
+        ? marcarCorreccionHorarioAdmin(actual, name, value)
+        : { ...actual, [name]: value };
       if (["lunesViernes", "descansaSemana", "diasDescanso"].includes(name)) siguiente.horarioSemanaLegacy = null;
       if (name === "descansaSemana" && value === "No descansa") siguiente.diasDescanso = [];
       if (name === "atiendeSabado" && value === "No atiende") siguiente.sabado = "";
@@ -625,6 +637,12 @@ function Admin() {
       return siguiente;
     });
     setCamposModificados((actual) => new Set([...actual, name, ...(name === "descansaSemana" ? ["diasDescanso"] : []), ...(name === "atiendeSabado" ? ["sabado"] : []), ...(name === "atiendeDomingo" ? ["domingo"] : []), ...(name === "festivos" ? ["horarioFestivos"] : [])]));
+  };
+
+  const confirmarCorreccionHorario = (name, value) => {
+    setMensajeGuardadoAdmin(null);
+    setNegocio((actual) => confirmarCorreccionHorarioAdmin(actual, name, value));
+    setCamposModificados((actual) => new Set([...actual, name, "horariosOriginalesAdmin"]));
   };
 
   const nuevoNegocio = () => {
@@ -642,6 +660,12 @@ function Admin() {
     setGuardandoNegocio(true);
     setMensajeGuardadoAdmin(null);
     try {
+      const camposHorario = ["lunesViernes", "sabado", "domingo", "horarioFestivos"];
+      const horariosEditados = camposHorario.filter((campo) => camposModificados.has(campo));
+      const correccionesPendientes = correccionesHorarioPendientesConfirmacion(negocio).filter((campo) => horariosEditados.includes(campo));
+      if (correccionesPendientes.length) throw new Error("Confirma cada corrección de horario antes de guardar.");
+      const erroresHorarioEditado = Object.entries(erroresHorarioParaAprobar(negocio)).filter(([campo]) => horariosEditados.includes(campo));
+      if (erroresHorarioEditado.length) throw new Error("Corrige los horarios ambiguos o no interpretables antes de guardar.");
       if (!negocio.responsable.trim()) throw new Error("Debes escribir el nombre de la persona o responsable.");
       if (requiereDireccionLocal(negocio.tipoAtencion) && !negocio.direccion.trim()) throw new Error("Escribe la dirección del establecimiento para la atención en local.");
       if (negocio.especialidades.length === 0) throw new Error("Debes seleccionar al menos una especialidad.");
@@ -917,7 +941,7 @@ function Admin() {
               {negocio.telefono && !telefonoTieneFormatoValido(negocio.telefono) && <span className="error-campo" role="alert">El número guardado no cumple el formato de celular esperado. Se conserva tal como está si no lo cambias.</span>}
             </label>
 
-            <HorarioAtencionForm value={negocio} onChange={cambiarHorario} disabled={guardandoNegocio} mostrarAdvertencias />
+            <HorarioAtencionForm value={negocio} onChange={cambiarHorario} onHorarioChange={cambiarHorario} onConfirmarCorreccion={confirmarCorreccionHorario} disabled={guardandoNegocio} mostrarAdvertencias />
 
             {mensajeGuardadoAdmin && <p className={`mensaje-inscripcion ${mensajeGuardadoAdmin.tipo === "error" ? "error" : "guardado-exito"}`} role={mensajeGuardadoAdmin.tipo === "error" ? "alert" : "status"}>{mensajeGuardadoAdmin.texto}</p>}
             <button type="submit" disabled={guardandoNegocio || fotoProcesandoAdmin || (editando !== null && camposModificados.size === 0)}>{fotoProcesandoAdmin ? "Comprimiendo foto…" : guardandoNegocio ? "Guardando…" : editando !== null ? "💾 Guardar cambios" : "💾 Guardar negocio"}</button>

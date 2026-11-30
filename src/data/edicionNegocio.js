@@ -48,6 +48,7 @@ export function construirPatchEdicionNegocio(datosSerializados, camposModificado
     }
     if (camposModificados.has("sabado") || camposModificados.has("atiendeSabado")) horario.sabado = datosSerializados.horario?.sabado ?? null;
     if (camposModificados.has("domingo") || camposModificados.has("atiendeDomingo")) horario.domingo = datosSerializados.horario?.domingo ?? null;
+    horario.horarios_originales_admin = datosSerializados.horario?.horarios_originales_admin || horario.horarios_originales_admin || {};
     patch.horario = horario;
   }
   if (camposModificados.has("festivos") || camposModificados.has("horarioFestivos")) {

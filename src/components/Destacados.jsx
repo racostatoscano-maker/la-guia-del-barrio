@@ -3,6 +3,7 @@ import { supabase } from "../supabase";
 import { formatearHorarioVisible } from "../data/inscripciones";
 import { buscarNegociosPublicados, contarNegociosPorEspecialidad } from "../data/busquedaPublica";
 import { esEspecialidadOtros } from "../data/categorias";
+import { normalizarGrupoCatalogo } from "../data/catalogo";
 
 function normalizar(texto) {
   return String(texto || "")
@@ -34,50 +35,7 @@ function nombreBonito(texto) {
 ===================================================== */
 
 function grupoEquivalente(grupo) {
-  const nombre = normalizar(grupo);
-
-  const equivalencias = {
-    tecnicos: "tecnicos",
-    tecnico: "tecnicos",
-    "tecnicos y reparaciones": "tecnicos",
-
-    hogar: "hogar",
-    "hogar y oficios": "hogar",
-    "hogar, cuidado y oficios": "hogar",
-
-    restaurantes: "comidas",
-    restaurante: "comidas",
-    comida: "comidas",
-    comidas: "comidas",
-    "comidas y bebidas": "comidas",
-
-    belleza: "belleza",
-    "belleza y bienestar": "belleza",
-
-    tienda: "tiendas",
-    tiendas: "tiendas",
-    "tiendas y compras": "tiendas",
-    "comercio / tiendas": "tiendas",
-
-    moda: "moda",
-    "moda, ropa y calzado": "moda",
-
-    profesionales: "profesionales",
-    profesional: "profesionales",
-
-    costura: "confeccion",
-    costurera: "confeccion",
-    costureras: "confeccion",
-    confeccion: "confeccion",
-    "confeccion y arreglos": "confeccion",
-
-    transporte: "transporte",
-    "transporte y domicilios": "transporte",
-
-    "otros servicios": "otros"
-  };
-
-  return equivalencias[nombre] || nombre;
+  return normalizarGrupoCatalogo(grupo);
 }
 
 /* =====================================================
@@ -478,6 +436,12 @@ function Destacados({
         (item) => {
           const horarioBase = item.horario || {};
           const diasDescanso = Array.isArray(horarioBase.dias_descanso) ? horarioBase.dias_descanso : [];
+          const especialidadesGuardadas = Array.isArray(item.especialidades)
+            ? (item.especialidades.length ? item.especialidades : item.especialidad || [])
+            : (item.especialidades || item.especialidad || "");
+          const especialidadesLista = Array.isArray(especialidadesGuardadas)
+            ? especialidadesGuardadas.map((especialidad) => String(especialidad || "").trim()).filter(Boolean)
+            : String(especialidadesGuardadas).split(",").map((especialidad) => especialidad.trim()).filter(Boolean);
           return ({
           nombreNegocio:
             item.nombre_negocio || "",
@@ -491,22 +455,12 @@ function Destacados({
             "",
 
           grupo:
-            item.grupo ||
-            "Técnicos",
+            item.grupo || "",
 
           especialidad:
-            item.especialidades || "",
+            especialidadesLista.join(", "),
 
-          especialidades:
-            typeof item.especialidades ===
-            "string"
-              ? item.especialidades
-                  .split(",")
-                  .map((item) =>
-                    item.trim()
-                  )
-                  .filter(Boolean)
-              : [],
+          especialidades: especialidadesLista,
 
           otroEspecialidad:
             item.otro_especialidad || "",

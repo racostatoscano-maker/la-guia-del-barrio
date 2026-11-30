@@ -45,10 +45,17 @@ function App() {
       if (document.visibilityState === "visible") cargarCatalogo();
     };
     cargarCatalogo();
+    const catalogoCanal = supabase.channel("directorio-catalogo-portada")
+      .on("postgres_changes", { event: "*", schema: "public", table: "catalogo_categorias" }, cargarCatalogo)
+      .on("postgres_changes", { event: "*", schema: "public", table: "negocios" }, cargarCatalogo)
+      .subscribe();
+    const intervalo = setInterval(cargarCatalogo, 15000);
     window.addEventListener("focus", refrescarAlVolver);
     document.addEventListener("visibilitychange", refrescarAlVolver);
     return () => {
       activo = false;
+      clearInterval(intervalo);
+      supabase.removeChannel(catalogoCanal);
       window.removeEventListener("focus", refrescarAlVolver);
       document.removeEventListener("visibilitychange", refrescarAlVolver);
     };

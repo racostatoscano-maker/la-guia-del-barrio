@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CATALOGO_BASE, filtrarCategoriasConNegocios, guardarBorradorCatalogo, limpiarBorradorCatalogo, leerBorradorCatalogo, mapaCatalogo, ordenarCatalogo } from "./catalogo.js";
+import { CATALOGO_BASE, filtrarCategoriasConNegocios, guardarBorradorCatalogo, limpiarBorradorCatalogo, leerBorradorCatalogo, mapaCatalogo, normalizarGrupoCatalogo, ordenarCatalogo } from "./catalogo.js";
 import { buscarNegociosPublicados, contarNegociosPorEspecialidad, normalizarBusqueda } from "./busquedaPublica.js";
 import { validarFormularioNegocio } from "./inscripciones.js";
 import { opcionesEspecialidad } from "./categorias.js";
@@ -63,6 +63,30 @@ test("la portada solo muestra categorías con negocios aprobados y mantiene el c
   assert.deepEqual(visibles.map(({ id }) => id), [2]);
   assert.deepEqual(filtrarCategoriasConNegocios(categorias, []), []);
   assert.equal(categorias.length, 3);
+});
+
+test("las categorías históricas se muestran dentro de su categoría vigente", () => {
+  const categorias = CATALOGO_BASE;
+  const negocios = [
+    { nombreNegocio: "EUFORIA", grupo: "Profesionales" },
+    { grupo: "Restaurantes" },
+    { grupo: "Costura" },
+    { grupo: "Moda" },
+    { grupo: "Tienda" },
+    { grupo: "Transporte" },
+    { grupo: "Hogar y oficios" },
+    { grupo: "Técnicos y reparaciones" },
+  ];
+  const visibles = filtrarCategoriasConNegocios(categorias, negocios).map(({ nombre }) => nombre);
+  assert.ok(visibles.includes("PROFESIONALES Y SERVICIOS EMPRESARIALES"));
+  assert.ok(visibles.includes("ALIMENTOS Y BEBIDAS"));
+  assert.ok(visibles.includes("CONFECCIÓN Y COSTURA"));
+  assert.ok(visibles.includes("MODA, ROPA Y CALZADO"));
+  assert.ok(visibles.includes("TIENDAS Y MINIMERCADOS"));
+  assert.ok(visibles.includes("TRANSPORTE Y DOMICILIOS"));
+  assert.ok(visibles.includes("HOGAR Y DECORACIÓN"));
+  assert.ok(visibles.includes("TECNOLOGÍA Y REPARACIONES"));
+  assert.equal(normalizarGrupoCatalogo("Profesionales"), normalizarGrupoCatalogo("PROFESIONALES Y SERVICIOS EMPRESARIALES"));
 });
 
 test("busca nombres, categorías, especialidades y descripciones sin distinguir tildes", () => {

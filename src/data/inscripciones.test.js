@@ -251,6 +251,27 @@ test("una corrección administrativa requiere confirmación y conserva la refere
   assert.equal(persistida.horarios_originales_admin.lunesViernes, "8 a 8");
 });
 
+test("la confirmación conserva por separado el horario original de cada día revisable", () => {
+  const campos = [
+    ["lunesViernes", "lunes a viernes", "8 a 8", "8:00 a. m. a 8:00 p. m."],
+    ["sabado", "sábado", "De 9 a 12", "9:00 a. m. a 12:00 p. m."],
+    ["domingo", "domingo", "10 pm a 6 am", "10:00 p. m. a 6:00 a. m. del día siguiente"],
+    ["horarioFestivos", "festivos", "ilegible", "8:00 a. m. a 12:00 p. m."],
+  ];
+  for (const [campo, , original, correccion] of campos) {
+    const form = { [campo]: original, horariosReferenciaAdmin: { [campo]: original } };
+    const editado = marcarCorreccionHorarioAdmin(form, campo, correccion);
+    assert.equal(form[campo], original, campo);
+    const confirmado = confirmarCorreccionHorarioAdmin(editado, campo, correccion);
+    assert.equal(confirmado[campo], correccion, campo);
+    assert.equal(confirmado.horariosOriginalesAdmin[campo], original, campo);
+    assert.deepEqual(correccionesHorarioPendientesConfirmacion(confirmado), [], campo);
+    const guardado = combinarDatosCorregidosSolicitud({}, confirmado, [campo, "horariosOriginalesAdmin"]);
+    assert.equal(guardado.horarios_originales_admin[campo], original, campo);
+    assert.equal(guardado[campo], correccion, campo);
+  }
+});
+
 test("atención exclusivamente por WhatsApp no exige dirección ni horarios", () => {
   const sinHorarios = {
     responsable: "Ana", descripcion: "Asesorías por WhatsApp", barrio: "El Rocío", grupo: "PROFESIONALES Y SERVICIOS EMPRESARIALES",
