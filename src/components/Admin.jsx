@@ -900,8 +900,10 @@ function Admin() {
                   <p>📍 {item.barrio}</p>
                   <div className="admin-acciones">
                     <button type="button" onClick={() => editarNegocio(indiceReal)}>✏️ Editar</button>
-                    {item.visible_publicamente === false || normalizar(item.estado_publicacion) === "retirado" ? (
+                    {normalizar(item.estado_publicacion) === "retirado" ? (
                       <button type="button" disabled={accionesFichaOcupadas.has(item.id) || migracionPublicacionLista !== true} onClick={() => cambiarEstadoPublicacion(item, "reactivar")}>↗️ Reactivar y publicar</button>
+                    ) : normalizar(item.estado_publicacion) === "aprobado" && item.visible_publicamente === false ? (
+                      <button type="button" disabled={accionesFichaOcupadas.has(item.id) || migracionPublicacionLista !== true} onClick={() => cambiarEstadoPublicacion(item, "publicar")}>🌐 Publicar ficha</button>
                     ) : normalizar(item.estado_publicacion) === "aprobado" ? (
                       <button type="button" disabled={accionesFichaOcupadas.has(item.id) || migracionPublicacionLista !== true} onClick={() => cambiarEstadoPublicacion(item, "retirar")}>⏸️ Retirar del directorio</button>
                     ) : null}
