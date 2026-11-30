@@ -1,21 +1,8 @@
 import { useState, useEffect } from "react";
-import negociosIniciales from "../data/negocios";
 import { supabase } from "../supabase";
-
-function obtenerNegocios() {
-  const guardados =
-    localStorage.getItem("negociosConecta");
-
-  if (guardados) {
-    try {
-      return JSON.parse(guardados);
-    } catch {
-      return negociosIniciales;
-    }
-  }
-
-  return negociosIniciales;
-}
+import { formatearHorarioVisible } from "../data/inscripciones";
+import { buscarNegociosPublicados, contarNegociosPorEspecialidad } from "../data/busquedaPublica";
+import { esEspecialidadOtros } from "../data/categorias";
 
 function normalizar(texto) {
   return String(texto || "")
@@ -92,108 +79,6 @@ function grupoEquivalente(grupo) {
 
   return equivalencias[nombre] || nombre;
 }
-
-/* =====================================================
-   SUBCATEGORÍAS
-===================================================== */
-
-const subcategorias = {
-
-  tecnicos: [
-    "Urgencias del hogar",
-    "Electrodomésticos y gas",
-    "Celulares y computadores",
-    "Televisores y equipos electrónicos",
-    "Arreglos y mantenimiento del hogar",
-    "Otro"
-  ],
-
-  hogar: [
-    "Limpieza y servicio doméstico",
-    "Cuidado de niños",
-    "Cuidado de adultos mayores",
-    "Cuidado de mascotas",
-    "Jardinería",
-    "Mantenimiento y reparaciones",
-    "Lavado de muebles y colchones",
-    "Otro"
-  ],
-
-  comidas: [
-    "Restaurantes",
-    "Comida rápida",
-    "Panadería",
-    "Repostería y tortas",
-    "Comidas caseras",
-    "Desayunos",
-    "Bebidas",
-    "Otro"
-  ],
-
-  belleza: [
-    "Cuidado del cabello",
-    "Estética de manos y pies",
-    "Rostro y mirada",
-    "Estética facial y corporal",
-    "Masajes y bienestar",
-    "Otro"
-  ],
-
-  tiendas: [
-    "Tecnología y celulares",
-    "Supermercados y tiendas",
-    "Hogar y construcción",
-    "Papelería y regalos",
-    "Otro"
-  ],
-
-  moda: [
-    "Ropa",
-    "Calzado",
-    "Bolsos y accesorios",
-    "Perfumes y cosméticos",
-    "Cuidado personal",
-    "Otro"
-  ],
-
-  profesionales: [
-    "Salud",
-    "Tecnología",
-    "Negocios y administración",
-    "Educación",
-    "Creativos y diseño",
-    "Derecho",
-    "Veterinaria y mascotas",
-    "Otro"
-  ],
-
-  confeccion: [
-    "Arreglos de ropa",
-    "Confección a medida",
-    "Uniformes",
-    "Bordados y personalización",
-    "Otro"
-  ],
-
-  transporte: [
-    "Domicilios y mensajería",
-    "Acarreos y carga",
-    "Transporte de personas",
-    "Otro"
-  ]
-};
-
-const iconosGrupo = {
-  tecnicos: "🔧",
-  hogar: "🏠",
-  comidas: "🍔",
-  belleza: "💇‍♀️",
-  tiendas: "🛒",
-  moda: "👗",
-  profesionales: "⚖️",
-  confeccion: "🧵",
-  transporte: "🚚"
-};
 
 /* =====================================================
    HORARIOS
@@ -346,6 +231,10 @@ function textoHorario(horarios) {
     !Array.isArray(lista) ||
     lista.length === 0
   ) {
+    if (typeof horarios === "string") {
+      const escrito = horarios.trim();
+      if (escrito && !normalizar(escrito).includes("no atiende") && !["cerrado", "no abre"].includes(normalizar(escrito))) return formatearHorarioVisible(escrito);
+    }
     return null;
   }
 
@@ -397,9 +286,7 @@ function obtenerFestivos(negocio) {
       atiende: Boolean(
         festivos.atiende
       ),
-      horario: textoHorario(
-        festivos.horario
-      )
+      horario: textoHorario(festivos.horario) || textoHorario(negocio.horarioFestivos)
     };
   }
 
@@ -477,11 +364,7 @@ function obtenerEspecialidadesNegocio(
   /*
     Quitamos "Otro".
   */
-  lista = lista.filter(
-    (item) =>
-      normalizar(item) !==
-      "otro"
-  );
+  lista = lista.filter((item) => !esEspecialidadOtros(item));
 
   /*
     Agregamos el texto real
@@ -516,9 +399,7 @@ function negocioTieneEspecialidad(
     "Otro" significa cualquier servicio
     personalizado escrito por la persona.
   */
-  if (
-    buscada === "otro"
-  ) {
+  if (esEspecialidadOtros(especialidad)) {
     return Boolean(
       negocio.otroEspecialidad &&
       negocio.otroEspecialidad.trim()
@@ -542,49 +423,12 @@ function negocioTieneEspecialidad(
    BÚSQUEDA
 ===================================================== */
 
-function coincideBusqueda(
-  negocio,
-  textoBuscado
-) {
-  const especialidades =
-    obtenerEspecialidadesNegocio(
-      negocio
-    );
-
-  const datos = [
-    negocio.nombre,
-    negocio.nombreNegocio,
-    negocio.responsable,
-    negocio.grupo,
-
-    ...especialidades,
-
-    /*
-      También incluimos explícitamente
-      el texto de "Otro".
-    */
-    negocio.otroEspecialidad,
-
-    negocio.barrio,
-    negocio.descripcion,
-    negocio.tipoAtencion
-  ]
-    .filter(Boolean)
-    .map(normalizar);
-
-  return datos.some(
-    (dato) =>
-      dato.includes(
-        textoBuscado
-      )
-  );
-}
-
 /* =====================================================
    COMPONENTE
 ===================================================== */
 
 function Destacados({
+  catalogo = [],
   grupoSeleccionado,
   busqueda,
   volverInicio,
@@ -595,6 +439,8 @@ function Destacados({
     listaNegocios,
     setListaNegocios
   ] = useState([]);
+  const [cargandoNegocios, setCargandoNegocios] = useState(true);
+  const [errorCargaNegocios, setErrorCargaNegocios] = useState("");
 
   const [
     especialidadSeleccionada,
@@ -612,27 +458,27 @@ function Destacados({
   ] = useState(false);
 
   useEffect(() => {
+    let activo = true;
     const cargarNegocios = async () => {
       const { data, error } = await supabase
         .from("negocios")
         .select("*")
+        .eq("estado_publicacion", "aprobado")
         .order("id", { ascending: true });
 
       if (error) {
-        console.error(
-          "Error al cargar negocios desde Supabase:",
-          error
-        );
-
-        setListaNegocios(
-          obtenerNegocios()
-        );
-
+        if (activo) {
+          setErrorCargaNegocios("No se pudieron cargar las fichas publicadas. Intenta actualizar la página.");
+          setCargandoNegocios(false);
+        }
         return;
       }
 
       const negocios = (data || []).map(
-        (item) => ({
+        (item) => {
+          const horarioBase = item.horario || {};
+          const diasDescanso = Array.isArray(horarioBase.dias_descanso) ? horarioBase.dias_descanso : [];
+          return ({
           nombreNegocio:
             item.nombre_negocio || "",
 
@@ -675,22 +521,27 @@ function Destacados({
             item.tipo_atencion ||
             "Domicilio",
 
+          estadoPublicacion: item.estado_publicacion,
+
           direccion:
             item.direccion || "",
 
           telefono:
             item.telefono || "",
 
+          logo:
+            item.foto_url || "",
+
           horario: {
-  ...(item.horario || {}),
-  lunes: item.horario?.lunes || item.lunes_viernes || "",
-  martes: item.horario?.martes || item.lunes_viernes || "",
-  miercoles: item.horario?.miercoles || item.lunes_viernes || "",
-  jueves: item.horario?.jueves || item.lunes_viernes || "",
-  viernes: item.horario?.viernes || item.lunes_viernes || "",
-  sabado: item.horario?.sabado || item.sabado || "",
-  domingo: item.horario?.domingo || item.domingo || "",
-},
+            ...horarioBase,
+            lunes: diasDescanso.includes("lunes") ? null : (horarioBase.lunes || item.lunes_viernes || ""),
+            martes: diasDescanso.includes("martes") ? null : (horarioBase.martes || item.lunes_viernes || ""),
+            miercoles: diasDescanso.includes("miercoles") ? null : (horarioBase.miercoles || item.lunes_viernes || ""),
+            jueves: diasDescanso.includes("jueves") ? null : (horarioBase.jueves || item.lunes_viernes || ""),
+            viernes: diasDescanso.includes("viernes") ? null : (horarioBase.viernes || item.lunes_viernes || ""),
+            sabado: horarioBase.sabado || item.sabado || "",
+            domingo: horarioBase.domingo || item.domingo || "",
+          },
 
           festivos:
             item.festivos_data ||
@@ -699,17 +550,48 @@ function Destacados({
 
           horarioFestivos:
             item.horario_festivos || ""
-        })
+        });
+        }
       );
 
-      setListaNegocios(negocios);
+      if (activo) {
+        setListaNegocios(negocios);
+        setErrorCargaNegocios("");
+        setCargandoNegocios(false);
+      }
     };
 
-    cargarNegocios();
+    const cargarConIndicador = (mostrarCarga = false) => {
+      if (mostrarCarga) {
+        setCargandoNegocios(true);
+        setErrorCargaNegocios("");
+      }
+      cargarNegocios().catch(() => {
+        if (!activo) return;
+        setErrorCargaNegocios("No se pudieron cargar las fichas publicadas. Intenta actualizar la página.");
+        setCargandoNegocios(false);
+      });
+    };
+    cargarConIndicador(true);
+
+    const canal = supabase.channel("directorio-negocios-publicados")
+      .on("postgres_changes", { event: "*", schema: "public", table: "negocios" }, () => cargarConIndicador())
+      .subscribe();
+    const intervalo = setInterval(cargarConIndicador, 15000);
+    const refrescarAlVolver = () => { if (document.visibilityState === "visible") cargarConIndicador(); };
+    window.addEventListener("focus", refrescarAlVolver);
+    document.addEventListener("visibilitychange", refrescarAlVolver);
 
     setEspecialidadSeleccionada("");
     setNegocioSeleccionado(null);
     setMostrarHorario(false);
+    return () => {
+      activo = false;
+      clearInterval(intervalo);
+      window.removeEventListener("focus", refrescarAlVolver);
+      document.removeEventListener("visibilitychange", refrescarAlVolver);
+      supabase.removeChannel(canal);
+    };
   }, [
     grupoSeleccionado,
     busqueda
@@ -752,10 +634,12 @@ function Destacados({
         ) ||
         horariosHoy.length === 0
       ) {
+        const horarioEscrito = typeof horario[dia] === "string" ? horario[dia].trim() : "";
+        const horarioPorConfirmar = horarioEscrito && !normalizar(horarioEscrito).includes("no atiende") && !["cerrado", "no abre"].includes(normalizar(horarioEscrito));
         return {
           abierto: false,
-          texto: "No atiende hoy",
-          horario: null
+          texto: horarioPorConfirmar ? "Horario por confirmar" : "No atiende hoy",
+          horario: horarioPorConfirmar ? horarioEscrito : null
         };
       }
 
@@ -821,21 +705,26 @@ function Destacados({
   const mostrarHorarioCompleto =
     (negocio) => {
 
-      const dias = [
-        ["lunes", "Lunes"],
-        ["martes", "Martes"],
-        [
-          "miercoles",
-          "Miércoles"
-        ],
-        ["jueves", "Jueves"],
-        ["viernes", "Viernes"],
-        ["sabado", "Sábado"],
-        ["domingo", "Domingo"]
-      ];
-
       const horario =
         negocio.horario || {};
+
+      const diasSemana = [
+        ["lunes", "Lunes"], ["martes", "Martes"],
+        ["miercoles", "Miércoles"], ["jueves", "Jueves"], ["viernes", "Viernes"],
+      ];
+      const dias = [];
+      for (let inicio = 0; inicio < diasSemana.length;) {
+        const texto = textoHorario(horario[diasSemana[inicio][0]]) || "No atiende";
+        let fin = inicio;
+        while (fin + 1 < diasSemana.length && (textoHorario(horario[diasSemana[fin + 1][0]]) || "No atiende") === texto) fin += 1;
+        const etiqueta = inicio === fin
+          ? diasSemana[inicio][1]
+          : `${diasSemana[inicio][1]} a ${diasSemana[fin][1].toLowerCase()}`;
+        dias.push([etiqueta, texto]);
+        inicio = fin + 1;
+      }
+      dias.push(["Sábado", textoHorario(horario.sabado) || "No atiende"]);
+      dias.push(["Domingo", textoHorario(horario.domingo) || "No atiende"]);
 
       const festivos =
         obtenerFestivos(
@@ -850,29 +739,17 @@ function Destacados({
           </strong>
 
           {dias.map(
-            ([
-              clave,
-              nombre
-            ]) => {
-
-              const horarioDia =
-                textoHorario(
-                  horario[clave]
-                );
-
-              return (
-                <p key={clave}>
+            ([nombre, horarioDia]) => (
+                <p key={nombre}>
 
                   <strong>
                     {nombre}:
                   </strong>{" "}
 
-                  {horarioDia ||
-                    "No atiende"}
+                  {horarioDia}
 
                 </p>
-              );
-            }
+              )
           )}
 
           <p>
@@ -915,12 +792,6 @@ function Destacados({
         numero =
           "57" + numero;
       }
-
-      const nombre =
-        negocio.nombreNegocio ||
-        negocio.nombre ||
-        negocio.responsable ||
-        "tu negocio";
 
       const mensaje =
         `Hola, encontré tu negocio en Talentosos Somos Todos y me gustaría obtener más información sobre tus servicios.`;
@@ -1043,13 +914,11 @@ function Destacados({
           )}-${negocio.telefono || ""}`}
         >
 
-          {negocio.logo && (
-            <img
-              src={negocio.logo}
-              alt={`Logo de ${nombre}`}
-              className="logo-negocio"
-            />
-          )}
+          <img
+            src={negocio.logo || "/logo.png.png"}
+            alt={negocio.logo ? `Fotografía de ${nombre}` : "Imagen general de Talentosos Somos Todos"}
+            className={`logo-negocio${negocio.logo ? "" : " logo-negocio-predeterminado"}`}
+          />
 
           <h4>
             🔧 {nombre}
@@ -1171,19 +1040,13 @@ function Destacados({
 
           </div>
 
-          {negocio.logo && (
-
-            <div className="contenedor-logo-ficha">
-
-              <img
-                src={negocio.logo}
-                alt={`Logo de ${nombre}`}
-                className="logo-negocio logo-ficha"
-              />
-
-            </div>
-
-          )}
+          <div className="contenedor-logo-ficha">
+            <img
+              src={negocio.logo || "/logo.png.png"}
+              alt={negocio.logo ? `Fotografía de ${nombre}` : "Imagen general de Talentosos Somos Todos"}
+              className={`logo-negocio logo-ficha${negocio.logo ? "" : " logo-negocio-predeterminado"}`}
+            />
+          </div>
 
           <h3>
             🔧 {nombre}
@@ -1389,14 +1252,7 @@ function Destacados({
         busqueda
       );
 
-    const resultados =
-      listaNegocios.filter(
-        (negocio) =>
-          coincideBusqueda(
-            negocio,
-            textoBuscado
-          )
-      );
+    const resultados = buscarNegociosPublicados(listaNegocios, textoBuscado);
 
     return (
       <div className="destacados">
@@ -1430,7 +1286,7 @@ function Destacados({
           {busqueda}
         </p>
 
-        {resultados.length ===
+        {errorCargaNegocios ? <p role="status">{errorCargaNegocios}</p> : cargandoNegocios ? <p role="status">Buscando en el directorio…</p> : resultados.length ===
         0 ? (
 
           <p>
@@ -1480,6 +1336,8 @@ function Destacados({
         grupoSeleccionCanonico
     );
 
+  const categoriaActual = catalogo.find((categoria) => normalizar(categoria.nombre) === normalizar(grupoSeleccionado));
+
   /* ===================================================
      SEGUNDA PANTALLA:
      SUBCATEGORÍAS
@@ -1489,10 +1347,9 @@ function Destacados({
     !especialidadSeleccionada
   ) {
 
-    const opciones =
-      subcategorias[
-        grupoSeleccionCanonico
-      ] || [];
+    const nombresEspecialidades = (categoriaActual?.especialidades || []).map((opcion) => opcion.nombre);
+    const conteosEspecialidades = contarNegociosPorEspecialidad(negociosDelGrupo, nombresEspecialidades);
+    const opciones = nombresEspecialidades.filter((opcion) => (conteosEspecialidades.get(opcion) || 0) > 0);
 
     return (
       <div className="destacados">
@@ -1517,26 +1374,19 @@ function Destacados({
 
         </div>
 
-        <h3>
+        <h3>{grupoSeleccionado}</h3>
 
-          {iconosGrupo[
-            grupoSeleccionCanonico
-          ] || "🔎"}{" "}
-
-          {grupoSeleccionado}
-
-        </h3>
+        {!cargandoNegocios && negociosDelGrupo.length === 0 && <p className="estado-catalogo">Todavía no hay negocios publicados en esta categoría. Puedes explorar sus especialidades.</p>}
 
         <h4>
           ¿Qué necesitas?
         </h4>
 
-        {opciones.length ===
+        {errorCargaNegocios ? <p role="status">{errorCargaNegocios}</p> : cargandoNegocios ? <p role="status">Cargando especialidades publicadas…</p> : opciones.length ===
         0 ? (
 
           <p>
-            Aún no hay opciones
-            registradas para esta categoría.
+            Aún no hay especialidades con negocios publicados en esta categoría.
           </p>
 
         ) : (
@@ -1549,13 +1399,14 @@ function Destacados({
                 <button
                   type="button"
                   key={opcion}
+                  className={esEspecialidadOtros(opcion) ? "especialidad-otros" : ""}
                   onClick={() =>
                     setEspecialidadSeleccionada(
                       opcion
                     )
                   }
                 >
-                  {opcion}
+                  {opcion} <span className="conteo-especialidad">({conteosEspecialidades.get(opcion)})</span>
                 </button>
 
               )
@@ -1608,17 +1459,9 @@ function Destacados({
 
       </div>
 
-      <h3>
+      <h3>{especialidadSeleccionada}</h3>
 
-        {iconosGrupo[
-          grupoSeleccionCanonico
-        ] || "🔎"}{" "}
-
-        {especialidadSeleccionada}
-
-      </h3>
-
-      {negociosFiltrados.length ===
+      {errorCargaNegocios ? <p role="status">{errorCargaNegocios}</p> : cargandoNegocios ? <p role="status">Cargando fichas publicadas…</p> : negociosFiltrados.length ===
       0 ? (
 
         <p>

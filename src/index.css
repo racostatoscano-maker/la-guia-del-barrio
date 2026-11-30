@@ -144,11 +144,11 @@ textarea {
   align-items: center;
   justify-content: center;
 
-  background: #ffffff !important;
-  color: #333 !important;
+  background: #ffffff;
+  color: #555;
 
-  border: 2px solid #147a3d !important;
-  border-radius: 14px;
+  border: 1px solid #6eaa8c;
+  border-radius: 9px;
 
   font-size: 14px;
   font-weight: bold;
@@ -162,22 +162,22 @@ textarea {
 
 .grupo span {
   display: block;
-  margin-bottom: 8px;
-  font-size: 30px;
-  line-height: 1;
+  margin-bottom: 0;
+  font-size: inherit;
+  line-height: inherit;
 }
 
 .grupo:hover {
-  background: #147a3d !important;
-  color: white !important;
-  border-color: #147a3d !important;
+  background: #147a3d;
+  color: white;
+  border-color: #147a3d;
   transform: translateY(-4px);
   box-shadow: 0 7px 15px rgba(20, 122, 61, 0.30);
 }
 
 .grupo:active {
-  background: #0d5f2f !important;
-  color: white !important;
+  background: #0d5f2f;
+  color: white;
   border-color: #0d5f2f !important;
   transform: scale(0.98);
 }
@@ -482,10 +482,6 @@ footer p {
   .grupo {
     min-height: 82px;
     font-size: 12px;
-  }
-
-  .grupo span {
-    font-size: 27px;
   }
 
   .buscador button {

@@ -22,3 +22,19 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+.vercel
+.env*
+
+# Claves privadas, certificados y almacenes de credenciales locales.
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+.secrets/
+
+# Copias locales de respaldo, conservadas fuera del repositorio.
+/src/components/Admin - copia.jsx
+/src/components/Destacados_paginablanca.jsx

@@ -1,6 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Destacados from "./components/Destacados";
 import Admin from "./components/Admin";
+import Inscripcion from "./components/Inscripcion";
+import { supabase } from "./supabase";
+import { filtrarCategoriasConNegocios, leerCatalogoPublico } from "./data/catalogo";
 
 function App() {
   const [grupoSeleccionado, setGrupoSeleccionado] =
@@ -12,53 +15,44 @@ function App() {
   const [mostrarBusqueda, setMostrarBusqueda] =
     useState(false);
 
-  const grupos = [
-    {
-      nombre: "Técnicos y reparaciones",
-      grupo: "Técnicos",
-      icono: "🔧"
-    },
-    {
-      nombre: "Hogar, cuidado y oficios",
-      grupo: "Hogar",
-      icono: "🏠"
-    },
-    {
-      nombre: "Comidas y bebidas",
-      grupo: "Restaurantes",
-      icono: "🍔"
-    },
-    {
-      nombre: "Belleza y bienestar",
-      grupo: "Belleza",
-      icono: "💇‍♀️"
-    },
-    {
-      nombre: "Comercio / Tiendas",
-      grupo: "Tienda",
-      icono: "🛒"
-    },
-    {
-      nombre: "Moda, ropa y calzado",
-      grupo: "Moda",
-      icono: "👗"
-    },
-    {
-      nombre: "Profesionales",
-      grupo: "Profesionales",
-      icono: "⚖️"
-    },
-    {
-      nombre: "Confección y arreglos",
-      grupo: "Costura",
-      icono: "🧵"
-    },
-    {
-      nombre: "Transporte y domicilios",
-      grupo: "Transporte",
-      icono: "🚚"
-    }
-  ];
+  const [categorias, setCategorias] = useState([]);
+  const [cargandoCatalogo, setCargandoCatalogo] = useState(true);
+  const [errorCatalogo, setErrorCatalogo] = useState("");
+
+  useEffect(() => {
+    let activo = true;
+    const cargarCatalogo = () => {
+      Promise.all([
+        leerCatalogoPublico(supabase),
+        supabase.from("negocios").select("grupo").eq("estado_publicacion", "aprobado"),
+      ])
+        .then(([{ categorias: cargadas, error: errorCategorias }, { data: negocios, error: errorNegocios }]) => {
+          if (!activo) return;
+          if (errorCategorias || errorNegocios) {
+            setCategorias([]);
+            setErrorCatalogo(errorCategorias || errorNegocios.message || "No fue posible cargar las categorías publicadas.");
+            return;
+          }
+          setCategorias(filtrarCategoriasConNegocios(cargadas, negocios || []));
+          setErrorCatalogo("");
+        })
+        .catch(() => {
+          if (activo) setErrorCatalogo("No fue posible cargar las categorías. Intenta actualizar la página.");
+        })
+        .finally(() => { if (activo) setCargandoCatalogo(false); });
+    };
+    const refrescarAlVolver = () => {
+      if (document.visibilityState === "visible") cargarCatalogo();
+    };
+    cargarCatalogo();
+    window.addEventListener("focus", refrescarAlVolver);
+    document.addEventListener("visibilitychange", refrescarAlVolver);
+    return () => {
+      activo = false;
+      window.removeEventListener("focus", refrescarAlVolver);
+      document.removeEventListener("visibilitychange", refrescarAlVolver);
+    };
+  }, []);
 
   const volverInicio = () => {
     setGrupoSeleccionado("");
@@ -111,6 +105,10 @@ function App() {
     return <Admin />;
   }
 
+  if (window.location.pathname === "/inscripcion") {
+    return <Inscripcion />;
+  }
+
   return (
     <div className="app">
 
@@ -127,6 +125,14 @@ function App() {
       </header>
 
       <main>
+
+        {!grupoSeleccionado && !mostrarBusqueda && (
+          <section className="llamado-inscripcion-inicio" aria-label="Inscripción de negocios y servicios">
+            <a href="/inscripcion">
+              ¿Tienes un negocio o prestas un servicio? ¡Inscríbete <span>AQUÍ!</span>
+            </a>
+          </section>
+        )}
 
         {!grupoSeleccionado && (
           <section className="buscador">
@@ -149,39 +155,26 @@ function App() {
           </section>
         )}
 
-        {!grupoSeleccionado &&
-          !mostrarBusqueda && (
+        {!grupoSeleccionado && !mostrarBusqueda && (
             <section className="categorias">
 
               <h2>
                 Categorías
               </h2>
 
-              <div className="grupos">
-
-                {grupos.map((grupo) => (
-
-                  <button
-                    key={grupo.grupo}
-                    className="grupo"
-                    onClick={() =>
-                      seleccionarGrupo(
-                        grupo.grupo
-                      )
-                    }
-                  >
-
-                    <span>
-                      {grupo.icono}
-                    </span>
-
-                    {grupo.nombre}
-
-                  </button>
-
-                ))}
-
-              </div>
+              {cargandoCatalogo ? <p className="estado-catalogo">Cargando categorías…</p> : errorCatalogo ? <p className="estado-catalogo" role="status">{errorCatalogo}</p> : categorias.length === 0 ? <p className="estado-catalogo">Aún no hay categorías disponibles.</p> : (
+                <div className="grupos">
+                  {categorias.map((categoria) => (
+                    <button
+                      key={categoria.id ?? categoria.nombre}
+                      className={`grupo${String(categoria.nombre).length >= 35 ? " grupo--largo" : String(categoria.nombre).length >= 25 ? " grupo--mediano" : ""}`}
+                      onClick={() => seleccionarGrupo(categoria.nombre)}
+                    >
+                      <span>{categoria.nombre}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
 
             </section>
           )}
@@ -190,6 +183,7 @@ function App() {
           mostrarBusqueda) && (
 
           <Destacados
+            catalogo={categorias}
             grupoSeleccionado={
               grupoSeleccionado
             }
@@ -211,7 +205,6 @@ function App() {
       </main>
 
       <footer>
-
         <p>
           Talentosos Somos Todos
         </p>

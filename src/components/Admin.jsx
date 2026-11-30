@@ -1,96 +1,22 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useReducer } from "react";
 import { supabase } from "../supabase";
-import negociosIniciales from "../data/negocios";
-
-const subcategorias = {
-  Técnicos: [
-    "Urgencias del hogar",
-    "Electrodomésticos y gas",
-    "Celulares y computadores",
-    "Televisores y equipos electrónicos",
-    "Arreglos y mantenimiento del hogar",
-    "Otro"
-  ],
-
-  Hogar: [
-    "Limpieza y servicio doméstico",
-    "Cuidado de niños",
-    "Cuidado de adultos mayores",
-    "Cuidado de mascotas",
-    "Jardinería",
-    "Mantenimiento y reparaciones",
-    "Lavado de muebles y colchones",
-    "Otro"
-  ],
-
-  Restaurantes: [
-    "Restaurantes",
-    "Comida rápida",
-    "Panadería",
-    "Repostería y tortas",
-    "Comidas caseras",
-    "Desayunos",
-    "Bebidas",
-    "Otro"
-  ],
-
-  Belleza: [
-    "Cuidado del cabello",
-    "Estética de manos y pies",
-    "Rostro y mirada",
-    "Estética facial y corporal",
-    "Masajes y bienestar",
-    "Otro"
-  ],
-
-  Tienda: [
-    "Tecnología y celulares",
-    "Supermercados y tiendas",
-    "Hogar y construcción",
-    "Papelería y regalos",
-    "Otro"
-  ],
-
-  Moda: [
-    "Ropa",
-    "Calzado",
-    "Bolsos y accesorios",
-    "Perfumes y cosméticos",
-    "Cuidado personal",
-    "Otro"
-  ],
-
-  Profesionales: [
-    "Salud",
-    "Tecnología",
-    "Negocios y administración",
-    "Educación",
-    "Creativos y diseño",
-    "Derecho",
-    "Veterinaria y mascotas",
-    "Otro"
-  ],
-
-  Costura: [
-    "Arreglos de ropa",
-    "Confección a medida",
-    "Uniformes",
-    "Bordados y personalización",
-    "Otro"
-  ],
-
-  Transporte: [
-    "Domicilios y mensajería",
-    "Acarreos y carga",
-    "Transporte de personas",
-    "Otro"
-  ]
-};
+import SolicitudesAdmin from "./SolicitudesAdmin";
+import { estadoInicialAdminAuth, reducirAdminAuth } from "../data/adminAuth";
+import { esHorarioNoAtiende, formatearHorarioVisible, normalizarTextoHorario, requiereDireccionLocal } from "../data/inscripciones";
+import SelectorEspecialidades from "./SelectorEspecialidades";
+import { construirPatchEdicionNegocio, especialidadesDesdeNegocio, resolverTelefonoParaGuardar, telefonoDesdeNegocio, telefonoTieneFormatoValido } from "../data/edicionNegocio";
+import CatalogoAdmin from "./CatalogoAdmin";
+import { CATALOGO_BASE, leerCatalogo, mapaCatalogo } from "../data/catalogo";
+import HorarioAtencionForm from "./HorarioAtencionForm";
+import { guardarContextoSolicitudes, leerBorradorSolicitud, leerContextoSolicitudes } from "../data/solicitudDraft";
+import { esEspecialidadOtros } from "../data/categorias";
+import FotoNegocioField from "./FotoNegocioField";
+import { subirFotografiaNegocio } from "../data/fotografiasNegocio";
 
 const formularioVacio = {
   nombreNegocio: "",
   responsable: "",
-  grupo: "Técnicos",
+  grupo: "ALIMENTOS Y BEBIDAS",
   especialidad: "",
   especialidades: [],
   otroEspecialidad: "",
@@ -100,10 +26,16 @@ const formularioVacio = {
   direccion: "",
   telefono: "",
   lunesViernes: "",
+  descansaSemana: "No descansa",
+  diasDescanso: [],
+  atiendeSabado: "No atiende",
   sabado: "",
+  atiendeDomingo: "No atiende",
   domingo: "",
   festivos: "No atiende",
-  horarioFestivos: ""
+  horarioFestivos: "",
+  foto: "",
+  fotoNombre: "",
 };
 
 function normalizar(texto) {
@@ -254,16 +186,11 @@ function horarioTexto(horario, dia) {
   const horarios = horario[dia];
 
   if (Array.isArray(horarios)) {
-    return horarios
-      .map(
-        ([inicio, fin]) =>
-          `${inicio}-${fin}`
-      )
-      .join(", ");
+    return horarios.map(([inicio, fin]) => formatearHorarioVisible(`${inicio}-${fin}`)).join(" y ");
   }
 
   if (typeof horarios === "string") {
-    return horarios;
+    return formatearHorarioVisible(horarios);
   }
 
   return "";
@@ -273,59 +200,29 @@ function prepararNegocio(item) {
   const horario = item.horario || {};
   const nombreNegocio = item.nombreNegocio ?? item.nombre_negocio ?? "";
   const responsable = item.responsable ?? item.nombre ?? "";
-  const grupo = item.grupo ?? "Técnicos";
+  const grupo = item.grupo ?? "ALIMENTOS Y BEBIDAS";
   const especialidadPrincipal = item.especialidad ?? "";
-  const especialidadesGuardadas = item.especialidades ?? "";
+  const especialidadesGuardadas = item.especialidades ?? item.especialidades_guardadas ?? "";
   const otroEspecialidad = item.otroEspecialidad ?? item.otro_especialidad ?? "";
   const tipoAtencion = item.tipoAtencion ?? item.tipo_atencion ?? "Domicilio";
   const direccion = item.direccion ?? "";
-  const telefono =
-    item.telefono ??
-    item.celular ??
-    item.whatsapp ??
-    item.telefono_whatsapp ??
-    "";
+  const telefono = telefonoDesdeNegocio(item);
   const descripcion = item.descripcion ?? "";
   const barrio = item.barrio ?? "";
 
-  const lunes =
-    horarioTexto(horario, "lunes") ||
-    item.lunes_viernes ||
-    "";
-
-  const martes =
-    horarioTexto(horario, "martes") ||
-    item.lunes_viernes ||
-    "";
-
-  const miercoles =
-    horarioTexto(horario, "miercoles") ||
-    item.lunes_viernes ||
-    "";
-
-  const jueves =
-    horarioTexto(horario, "jueves") ||
-    item.lunes_viernes ||
-    "";
-
-  const viernes =
-    horarioTexto(horario, "viernes") ||
-    item.lunes_viernes ||
-    "";
-
-  let lunesViernes = "";
-
-  if (
-    lunes &&
-    lunes === martes &&
-    lunes === miercoles &&
-    lunes === jueves &&
-    lunes === viernes
-  ) {
-    lunesViernes = lunes;
-  } else {
-    lunesViernes = lunes || "";
-  }
+  const dias = ["lunes", "martes", "miercoles", "jueves", "viernes"];
+  const diasDescansoGuardados = Array.isArray(horario.dias_descanso)
+    ? horario.dias_descanso
+    : (Array.isArray(item.dias_descanso) ? item.dias_descanso : []);
+  const horariosSemana = Object.fromEntries(dias.map((dia) => [
+    dia,
+    diasDescansoGuardados.includes(dia) ? "" : (horarioTexto(horario, dia) || item.lunes_viernes || ""),
+  ]));
+  const valoresSemana = Object.values(horariosSemana).filter(Boolean);
+  const horarioDirecto = item.lunesViernes ?? item.lunes_viernes ?? "";
+  const lunesViernesRaw = horarioDirecto || (new Set(valoresSemana).size === 1 ? valoresSemana[0] : valoresSemana[0] || "");
+  const lunesViernes = esHorarioNoAtiende(lunesViernesRaw) ? "" : formatearHorarioVisible(lunesViernesRaw);
+  const horarioSemanaLegacy = new Set(valoresSemana).size > 1 ? horariosSemana : null;
 
    
   let horarioFestivos =
@@ -341,7 +238,7 @@ function prepararNegocio(item) {
     item.festivos.length > 0
   ) {
     horarioFestivos = item.festivos
-      .map(([inicio, fin]) => `${inicio}-${fin}`)
+      .map(([inicio, fin]) => formatearHorarioVisible(`${inicio}-${fin}`))
       .join(", ");
   } else if (
     item.festivos &&
@@ -350,16 +247,17 @@ function prepararNegocio(item) {
     item.festivos.horario.length > 0
   ) {
     horarioFestivos = item.festivos.horario
-      .map(([inicio, fin]) => `${inicio}-${fin}`)
+      .map(([inicio, fin]) => formatearHorarioVisible(`${inicio}-${fin}`))
       .join(", ");
   } else if (
     Array.isArray(horario.festivos) &&
     horario.festivos.length > 0
   ) {
     horarioFestivos = horario.festivos
-      .map(([inicio, fin]) => `${inicio}-${fin}`)
+      .map(([inicio, fin]) => formatearHorarioVisible(`${inicio}-${fin}`))
       .join(", ");
   }
+  horarioFestivos = formatearHorarioVisible(horarioFestivos);
 
   let estadoFestivos = "No atiende";
 
@@ -383,24 +281,15 @@ function prepararNegocio(item) {
     estadoFestivos = "Atiende";
   }
 
-  let especialidades = [];
-
-  if (Array.isArray(especialidadesGuardadas)) {
-    especialidades = especialidadesGuardadas;
-  } else if (especialidadesGuardadas) {
-    especialidades = String(especialidadesGuardadas)
-      .split(",")
-      .map((especialidad) => especialidad.trim())
-      .filter(Boolean);
-  } else if (especialidadPrincipal) {
-    especialidades = String(especialidadPrincipal)
-      .split(",")
-      .map((especialidad) => especialidad.trim())
-      .filter(Boolean);
-  }
+  const especialidades = especialidadesDesdeNegocio({
+    especialidades: especialidadesGuardadas,
+    especialidad: especialidadPrincipal,
+  });
 
   return {
     id: item.id ?? null,
+    foto: item.foto_url ?? "",
+    fotoNombre: "",
 
     nombreNegocio,
 
@@ -432,18 +321,24 @@ function prepararNegocio(item) {
     telefono,
 
     lunesViernes,
+    descansaSemana: item.descansaSemana || (diasDescansoGuardados.length ? "Descansa determinados días" : "No descansa"),
+    diasDescanso: diasDescansoGuardados,
+    horarioSemanaLegacy,
+    atiendeSabado: item.atiendeSabado || (esHorarioNoAtiende(item.sabado) || (!item.sabado && !horarioTexto(horario, "sabado")) ? "No atiende" : "Atiende"),
 
     sabado:
       horarioTexto(
         horario,
         "sabado"
-      ) || item.sabado || "",
+      ) || formatearHorarioVisible(item.sabado || ""),
 
     domingo:
       horarioTexto(
         horario,
         "domingo"
-      ) || item.domingo || "",
+      ) || formatearHorarioVisible(item.domingo || ""),
+
+    atiendeDomingo: item.atiendeDomingo || (esHorarioNoAtiende(item.domingo) || (!item.domingo && !horarioTexto(horario, "domingo")) ? "No atiende" : "Atiende"),
 
     festivos:
       estadoFestivos,
@@ -459,21 +354,23 @@ function prepararNegocio(item) {
 }
 function filaSupabaseANegocio(item) {
   const horarioBase = item.horario || {};
+  const diasDescanso = Array.isArray(horarioBase.dias_descanso) ? horarioBase.dias_descanso : [];
 
   // Supabase guarda los horarios también en columnas directas.
   // Los incorporamos al objeto horario para recuperarlos al editar.
   const horarioCompleto = {
     ...horarioBase,
-    lunes: item.lunes_viernes ?? horarioBase.lunes ?? "",
-    martes: item.lunes_viernes ?? horarioBase.martes ?? "",
-    miercoles: item.lunes_viernes ?? horarioBase.miercoles ?? "",
-    jueves: item.lunes_viernes ?? horarioBase.jueves ?? "",
-    viernes: item.lunes_viernes ?? horarioBase.viernes ?? "",
+    lunes: diasDescanso.includes("lunes") ? null : (horarioBase.lunes ?? item.lunes_viernes ?? ""),
+    martes: diasDescanso.includes("martes") ? null : (horarioBase.martes ?? item.lunes_viernes ?? ""),
+    miercoles: diasDescanso.includes("miercoles") ? null : (horarioBase.miercoles ?? item.lunes_viernes ?? ""),
+    jueves: diasDescanso.includes("jueves") ? null : (horarioBase.jueves ?? item.lunes_viernes ?? ""),
+    viernes: diasDescanso.includes("viernes") ? null : (horarioBase.viernes ?? item.lunes_viernes ?? ""),
     sabado: item.sabado ?? horarioBase.sabado ?? "",
     domingo: item.domingo ?? horarioBase.domingo ?? "",
   };
 
   return prepararNegocio({
+    ...item,
     id: item.id,
     nombre_negocio: item.nombre_negocio,
     responsable: item.responsable,
@@ -484,7 +381,7 @@ function filaSupabaseANegocio(item) {
     barrio: item.barrio,
     tipo_atencion: item.tipo_atencion,
     direccion: item.direccion,
-    telefono: item.telefono,
+    telefono: telefonoDesdeNegocio(item),
     horario: horarioCompleto,
     festivos: item.festivos_data || item.festivos || "No atiende",
     horario_festivos: item.horario_festivos || "",
@@ -492,16 +389,17 @@ function filaSupabaseANegocio(item) {
 }
 
 function construirDatosSupabase(item) {
-  let festivosGuardados = "No atiende";
-
-  if (item.festivos === "Atiende") {
-    festivosGuardados = {
-      atiende: true,
-      horario: convertirHorario(item.horarioFestivos),
-    };
-  }
-
+  const diasDescanso = item.descansaSemana === "Descansa determinados días" ? item.diasDescanso || [] : [];
+  const atiendeEntreSemana = diasDescanso.length < 5;
   const horarioLunesViernes = convertirHorario(item.lunesViernes);
+  const atiendeSabado = item.atiendeSabado === "Atiende";
+  const atiendeDomingo = item.atiendeDomingo === "Atiende";
+  const atiendeFestivos = item.festivos === "Atiende";
+  const horarioSabado = atiendeSabado ? convertirHorario(item.sabado) : null;
+  const horarioDomingo = atiendeDomingo ? convertirHorario(item.domingo) : null;
+  const horarioFestivos = atiendeFestivos ? convertirHorario(item.horarioFestivos) : null;
+  const festivosGuardados = atiendeFestivos ? { atiende: true, horario: horarioFestivos } : "No atiende";
+  const horarioDia = (dia) => diasDescanso.includes(dia) ? null : horarioLunesViernes;
 
   return {
     nombre_negocio: item.nombreNegocio || "",
@@ -514,39 +412,121 @@ function construirDatosSupabase(item) {
     descripcion: item.descripcion || "",
     barrio: item.barrio || "",
     tipo_atencion: item.tipoAtencion || "",
-    direccion:
-      item.tipoAtencion === "Domicilio"
-        ? ""
-        : item.direccion || "",
-    telefono: item.telefono || "",
-    lunes_viernes: item.lunesViernes || "",
-    sabado: item.sabado || "",
-    domingo: item.domingo || "",
-    festivos: item.festivos || "No atiende",
-    horario_festivos: item.horarioFestivos || "",
+    direccion: item.direccion || "",
+    telefono: resolverTelefonoParaGuardar(item.telefono, item.telefonoOriginal),
+    lunes_viernes: atiendeEntreSemana ? normalizarTextoHorario(item.lunesViernes) : "No atiende",
+    sabado: atiendeSabado ? normalizarTextoHorario(item.sabado) : "No atiende",
+    domingo: atiendeDomingo ? normalizarTextoHorario(item.domingo) : "No atiende",
+    festivos: atiendeFestivos ? "Atiende" : "No atiende",
+    horario_festivos: atiendeFestivos ? normalizarTextoHorario(item.horarioFestivos) : "No atiende",
     horario: {
-      lunes: horarioLunesViernes,
-      martes: horarioLunesViernes,
-      miercoles: horarioLunesViernes,
-      jueves: horarioLunesViernes,
-      viernes: horarioLunesViernes,
-      sabado: convertirHorario(item.sabado),
-      domingo: convertirHorario(item.domingo),
+      lunes: horarioDia("lunes"),
+      martes: horarioDia("martes"),
+      miercoles: horarioDia("miercoles"),
+      jueves: horarioDia("jueves"),
+      viernes: horarioDia("viernes"),
+      sabado: horarioSabado,
+      domingo: horarioDomingo,
+      dias_descanso: diasDescanso,
     },
     festivos_data: festivosGuardados,
+    foto_url: item.fotoUrl || "",
   };
 }
 
 function Admin() {
+  const [auth, dispatchAuth] = useReducer(reducirAdminAuth, estadoInicialAdminAuth);
+  const [correo, setCorreo] = useState("");
+  const [contrasena, setContrasena] = useState("");
   const [negocios, setNegocios] = useState([]);
   const [pantalla, setPantalla] = useState("menu");
   const [editando, setEditando] = useState(null);
   const [textoBuscar, setTextoBuscar] = useState("");
   const [negocio, setNegocio] = useState(formularioVacio);
+  const [camposModificados, setCamposModificados] = useState(() => new Set());
   const [cargando, setCargando] = useState(true);
+  const [verSolicitudes, setVerSolicitudes] = useState(() => {
+    const contexto = leerContextoSolicitudes();
+    return contexto.seccion === "solicitudes" || (!contexto.seccion && contexto.vista === "edicion");
+  });
+  const [catalogoItems, setCatalogoItems] = useState(CATALOGO_BASE);
+  const [catalogoPersistido, setCatalogoPersistido] = useState(false);
+  const [guardandoNegocio, setGuardandoNegocio] = useState(false);
+  const [fotoProcesandoAdmin, setFotoProcesandoAdmin] = useState(false);
+  const [mensajeGuardadoAdmin, setMensajeGuardadoAdmin] = useState(null);
+  const catalogo = mapaCatalogo(catalogoItems);
 
   // Evita que dos consultas de sincronización se ejecuten al mismo tiempo.
   const cargandoRef = useRef(false);
+  const guardandoNegocioRef = useRef(false);
+  const { session: sesion, userId: usuarioId, esAdministradora, cargando: cargandoSesion, error: errorAcceso, versionVerificacion } = auth;
+
+  useEffect(() => {
+    let activo = true;
+    const { data: listener } = supabase.auth.onAuthStateChange((evento, nuevaSesion) => {
+      dispatchAuth({ tipo: "SESION", evento, session: nuevaSesion });
+    });
+
+    // Registra primero el listener para no perder SIGNED_IN durante la carga.
+    // getSession solo restaura el estado; el reducer ignora respuestas viejas.
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!activo) return;
+      dispatchAuth({ tipo: "SESION", evento: "SESSION_RESTORED", session: data?.session || null });
+      if (error) dispatchAuth({ tipo: "ERROR_INICIO_SESION", error: error.message });
+    });
+
+    return () => { activo = false; listener.subscription.unsubscribe(); };
+  }, []);
+
+  useEffect(() => {
+    let activo = true;
+    if (!usuarioId) return undefined;
+    const userId = usuarioId;
+    const version = versionVerificacion;
+    dispatchAuth({ tipo: "INICIO_VERIFICACION", userId, version });
+    supabase.rpc("es_administradora").then(({ data, error }) => {
+      if (!activo) return;
+      dispatchAuth({ tipo: "RESULTADO_VERIFICACION", userId, version, esAdministradora: !error && data === true, error: error?.message || "" });
+    }).catch((error) => {
+      if (!activo) return;
+      dispatchAuth({ tipo: "RESULTADO_VERIFICACION", userId, version, esAdministradora: false, error: error.message || "No se pudo verificar el permiso de administración." });
+    });
+    return () => { activo = false; };
+  }, [usuarioId, versionVerificacion]);
+
+  useEffect(() => {
+    let activo = true;
+    if (!esAdministradora) return undefined;
+    const contexto = leerContextoSolicitudes();
+    setVerSolicitudes(contexto.seccion === "solicitudes" || (!contexto.seccion && contexto.vista === "edicion"));
+    leerCatalogo(supabase).then((resultado) => { if (activo) { setCatalogoItems(resultado.categorias); setCatalogoPersistido(resultado.persistido); } });
+    return () => { activo = false; };
+  }, [esAdministradora]);
+
+  const iniciarSesion = async (event) => {
+    event.preventDefault();
+    dispatchAuth({ tipo: "LIMPIAR_ERROR" });
+    const { error } = await supabase.auth.signInWithPassword({ email: correo.trim(), password: contrasena });
+    if (error) dispatchAuth({ tipo: "ERROR_INICIO_SESION", error: error.message });
+    setContrasena("");
+  };
+
+  const confirmarSalidaSolicitudes = () => {
+    if (!verSolicitudes) return true;
+    const contexto = leerContextoSolicitudes();
+    const borrador = contexto.solicitudId ? leerBorradorSolicitud(undefined, contexto.solicitudId, contexto.estadoVista) : null;
+    return !borrador || window.confirm("Tienes cambios de una solicitud guardados como borrador local. Si continúas, podrás recuperarlos al volver al módulo. ¿Quieres salir de las solicitudes?");
+  };
+  const cerrarSesion = async () => {
+    if (!confirmarSalidaSolicitudes()) return;
+    await supabase.auth.signOut(); setVerSolicitudes(false);
+  };
+  const volverDelModuloSolicitudes = () => {
+    if (!confirmarSalidaSolicitudes()) return;
+    const contexto = leerContextoSolicitudes();
+    guardarContextoSolicitudes(undefined, { ...contexto, seccion: "menu" });
+    setVerSolicitudes(false);
+  };
 
   const cargarNegocios = async (mostrarCarga = true) => {
     if (cargandoRef.current) return false;
@@ -585,6 +565,7 @@ function Admin() {
   };
 
   useEffect(() => {
+    if (!esAdministradora) return undefined;
     // Carga inicial desde Supabase.
     cargarNegocios(true);
 
@@ -618,117 +599,122 @@ function Admin() {
       clearInterval(intervalo);
       supabase.removeChannel(canal);
     };
-  }, []);
+  }, [esAdministradora]);
 
   const cambiarDato = (e) => {
     const { name, value } = e.target;
+    setMensajeGuardadoAdmin(null);
     if (name === "grupo") {
-      setNegocio({ ...negocio, grupo: value, especialidades: [], otroEspecialidad: "" });
+      setNegocio((actual) => ({ ...actual, grupo: value, especialidades: [], otroEspecialidad: "" }));
+      setCamposModificados((actual) => new Set([...actual, "grupo", "especialidades", "otroEspecialidad"]));
       return;
     }
-    setNegocio({ ...negocio, [name]: value });
+    setNegocio((actual) => ({ ...actual, [name]: value }));
+    setCamposModificados((actual) => new Set([...actual, name]));
   };
 
-  const cambiarEspecialidad = (especialidad) => {
-    setNegocio((anterior) => {
-      const yaExiste = anterior.especialidades.includes(especialidad);
-      return {
-        ...anterior,
-        especialidades: yaExiste
-          ? anterior.especialidades.filter((item) => item !== especialidad)
-          : [...anterior.especialidades, especialidad],
-      };
+  const cambiarHorario = (name, value) => {
+    setMensajeGuardadoAdmin(null);
+    setNegocio((actual) => {
+      const siguiente = { ...actual, [name]: value };
+      if (["lunesViernes", "descansaSemana", "diasDescanso"].includes(name)) siguiente.horarioSemanaLegacy = null;
+      if (name === "descansaSemana" && value === "No descansa") siguiente.diasDescanso = [];
+      if (name === "atiendeSabado" && value === "No atiende") siguiente.sabado = "";
+      if (name === "atiendeDomingo" && value === "No atiende") siguiente.domingo = "";
+      if (name === "festivos" && value === "No atiende") siguiente.horarioFestivos = "";
+      return siguiente;
     });
+    setCamposModificados((actual) => new Set([...actual, name, ...(name === "descansaSemana" ? ["diasDescanso"] : []), ...(name === "atiendeSabado" ? ["sabado"] : []), ...(name === "atiendeDomingo" ? ["domingo"] : []), ...(name === "festivos" ? ["horarioFestivos"] : [])]));
   };
 
   const nuevoNegocio = () => {
+    setMensajeGuardadoAdmin(null);
     setNegocio(formularioVacio);
+    setCamposModificados(new Set());
     setEditando(null);
     setPantalla("formulario");
   };
 
   const guardarNegocio = async (e) => {
     e.preventDefault();
+    if (guardandoNegocioRef.current) return;
+    guardandoNegocioRef.current = true;
+    setGuardandoNegocio(true);
+    setMensajeGuardadoAdmin(null);
+    try {
+      if (!negocio.responsable.trim()) throw new Error("Debes escribir el nombre de la persona o responsable.");
+      if (requiereDireccionLocal(negocio.tipoAtencion) && !negocio.direccion.trim()) throw new Error("Escribe la dirección del establecimiento para la atención en local.");
+      if (negocio.especialidades.length === 0) throw new Error("Debes seleccionar al menos una especialidad.");
+      if (negocio.especialidades.some(esEspecialidadOtros) && !negocio.otroEspecialidad.trim()) throw new Error('Si seleccionas "Otros", describe el oficio o servicio.');
 
-    if (!negocio.responsable.trim()) {
-      alert("Debes escribir el nombre de la persona o responsable.");
-      return;
-    }
-    if (negocio.especialidades.length === 0) {
-      alert("Debes seleccionar al menos una especialidad.");
-      return;
-    }
-    if (negocio.especialidades.includes("Otro") && !negocio.otroEspecialidad.trim()) {
-      alert('Si seleccionas "Otro", escribe cuál es el servicio.');
-      return;
-    }
-
-    const nombreNegocio = negocio.nombreNegocio.trim();
-    const responsable = negocio.responsable.trim();
-    const datos = construirDatosSupabase({
-      ...negocio,
-      nombreNegocio,
-      responsable,
-      especialidades: negocio.especialidades,
-      otroEspecialidad: negocio.otroEspecialidad.trim(),
-      descripcion: negocio.descripcion.trim(),
-      barrio: negocio.barrio.trim(),
-      direccion: negocio.direccion.trim(),
-      telefono: negocio.telefono.trim(),
-    });
-
-    if (editando !== null && negocio.id) {
-      const { error } = await supabase
-        .from("negocios")
-        .update(datos)
-        .eq("id", negocio.id);
-
-      if (error) {
-        console.error(error);
-        alert("No se pudieron guardar los cambios en la nube.");
-        return;
+      const nombreNegocio = negocio.nombreNegocio.trim();
+      const responsable = negocio.responsable.trim();
+      let fotoUrl = negocio.foto || "";
+      if (camposModificados.has("foto") && fotoUrl.startsWith("data:")) {
+        fotoUrl = await subirFotografiaNegocio(supabase, fotoUrl);
       }
-      alert(`"${nombreNegocio || responsable}" fue actualizado correctamente.`);
-    } else {
-      const { error } = await supabase.from("negocios").insert(datos);
+      const datos = construirDatosSupabase({
+        ...negocio,
+        nombreNegocio,
+        responsable,
+        especialidades: negocio.especialidades,
+        otroEspecialidad: negocio.otroEspecialidad.trim(),
+        descripcion: negocio.descripcion.trim(),
+        barrio: negocio.barrio.trim(),
+        direccion: negocio.direccion.trim(),
+        telefono: resolverTelefonoParaGuardar(negocio.telefono, negocio.telefonoOriginal),
+        fotoUrl,
+      });
 
-      if (error) {
-        console.error(error);
-        alert("No se pudo registrar el negocio en la nube.");
-        return;
+      if (editando !== null && negocio.id) {
+        const patchActualizacion = construirPatchEdicionNegocio(datos, camposModificados, negocio.horario || {});
+        if (camposModificados.has("telefono") && !String(negocio.telefono || "").trim()) patchActualizacion.telefono = resolverTelefonoParaGuardar("", negocio.telefonoOriginal);
+        if (Object.keys(patchActualizacion).length === 0) throw new Error("No hay cambios para guardar.");
+        const { error } = await supabase.from("negocios").update(patchActualizacion).eq("id", negocio.id);
+        if (error) throw error;
+        await cargarNegocios();
+        setNegocio((actual) => ({ ...actual, telefonoOriginal: datos.telefono }));
+        setCamposModificados(new Set());
+        setMensajeGuardadoAdmin({ tipo: "exito", texto: `Los cambios de “${nombreNegocio || responsable}” se guardaron correctamente.` });
+      } else {
+        const { error } = await supabase.from("negocios").insert(datos);
+        if (error) throw error;
+        await cargarNegocios();
+        setNegocio(formularioVacio);
+        setCamposModificados(new Set());
+        setEditando(null);
+        setPantalla("lista");
+        setMensajeGuardadoAdmin({ tipo: "exito", texto: `“${nombreNegocio || responsable}” se guardó correctamente.` });
       }
-      alert(`"${nombreNegocio || responsable}" fue guardado correctamente.`);
+    } catch (error) {
+      console.error("No se pudo guardar el negocio:", error);
+      setMensajeGuardadoAdmin({ tipo: "error", texto: error.message || "No se pudieron guardar los cambios. Intenta nuevamente." });
+    } finally {
+      guardandoNegocioRef.current = false;
+      setGuardandoNegocio(false);
     }
-
-    await cargarNegocios();
-    setNegocio(formularioVacio);
-    setEditando(null);
-    setPantalla("lista");
   };
 
   const editarNegocio = (indice) => {
+    setMensajeGuardadoAdmin(null);
     const seleccionado = negocios[indice];
     const datosPreparados = prepararNegocio(seleccionado);
 
     // Cargamos el teléfono directamente del registro que viene de Supabase.
     // Así evitamos que se pierda al pasar por la preparación del formulario.
-    const telefonoSeleccionado =
-      seleccionado?.telefono ??
-      seleccionado?.celular ??
-      seleccionado?.whatsapp ??
-      seleccionado?.telefono_whatsapp ??
-      datosPreparados.telefono ??
-      "";
+    const telefonoSeleccionado = telefonoDesdeNegocio(seleccionado) || datosPreparados.telefono || "";
 
     setNegocio({
       ...formularioVacio,
       ...datosPreparados,
       telefono: String(telefonoSeleccionado),
+      telefonoOriginal: String(telefonoSeleccionado),
       especialidades: Array.isArray(datosPreparados.especialidades)
         ? datosPreparados.especialidades
         : [],
       id: seleccionado?.id ?? null,
     });
+    setCamposModificados(new Set());
     setEditando(seleccionado?.id ?? indice);
     setPantalla("formulario");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -757,6 +743,7 @@ function Admin() {
   };
 
   const volverMenu = () => {
+    setMensajeGuardadoAdmin(null);
     setPantalla("menu");
     setEditando(null);
     setTextoBuscar("");
@@ -778,32 +765,55 @@ function Admin() {
     );
   });
 
-  const opcionesBaseEspecialidad = subcategorias[negocio.grupo] || [];
+  const recargarCatalogo = async () => {
+    const resultado = await leerCatalogo(supabase);
+    setCatalogoItems(resultado.categorias);
+    setCatalogoPersistido(resultado.persistido);
+    return resultado;
+  };
 
-  // Conservamos visibles las especialidades que ya tiene el registro,
-  // aunque sean de una versión anterior del catálogo.
-  // Así no se "pierden" visualmente al editar un registro antiguo.
-  const opcionesEspecialidad = [
-    ...opcionesBaseEspecialidad,
-    ...(Array.isArray(negocio.especialidades) ? negocio.especialidades : [])
-      .filter((especialidad) => !opcionesBaseEspecialidad.includes(especialidad))
-  ];
+  if (cargandoSesion) return <main className="admin acceso-admin"><p>Verificando acceso…</p></main>;
+  if (!sesion) return (
+    <main className="admin acceso-admin">
+      <h2>Administración</h2>
+      <p>Inicia sesión con tu cuenta autorizada.</p>
+      <form className="form-inscripcion" onSubmit={iniciarSesion}>
+        <label className="campo-inscripcion"><span>Correo</span><input type="email" value={correo} onChange={(event) => setCorreo(event.target.value)} autoComplete="username" required /></label>
+        <label className="campo-inscripcion"><span>Contraseña</span><input type="password" value={contrasena} onChange={(event) => setContrasena(event.target.value)} autoComplete="current-password" required /></label>
+        {errorAcceso && <p className="mensaje-inscripcion error" role="alert">{errorAcceso}</p>}
+        <button type="submit">Iniciar sesión</button>
+      </form>
+      <a className="enlace-volver" href="/">Volver al directorio</a>
+    </main>
+  );
+  if (!esAdministradora) return (
+    <main className="admin acceso-admin">
+      <h2>Acceso no autorizado</h2><p>{errorAcceso || "Esta cuenta no tiene permisos administrativos."}</p>
+      <button type="button" onClick={cerrarSesion}>Cerrar sesión</button>
+    </main>
+  );
 
   return (
     <div className="admin">
-      <h2>Administrar negocios</h2>
+      <div className="admin-cabecera"><h2>Administrar negocios</h2><button type="button" className="boton-cerrar-sesion" onClick={cerrarSesion}>Cerrar sesión</button></div>
 
-      {pantalla === "menu" && (
+      {pantalla === "menu" && !verSolicitudes && (
         <div className="admin-menu">
           <p>¿Qué deseas hacer?</p>
           <div className="admin-opciones">
             <button type="button" onClick={() => setPantalla("lista")}>📋 Ver negocios registrados</button>
             <button type="button" onClick={nuevoNegocio}>➕ Registrar nuevo negocio</button>
+            <button type="button" onClick={() => setVerSolicitudes(true)}>📝 Revisar inscripciones</button>
+            <button type="button" onClick={() => setPantalla("catalogo")}>🗂️ Administrar categorías y especialidades</button>
           </div>
         </div>
       )}
 
-      {pantalla === "lista" && (
+      {verSolicitudes && <><button type="button" onClick={volverDelModuloSolicitudes}>← Volver al menú</button><SolicitudesAdmin catalogo={catalogo} onAprobada={() => cargarNegocios(false)} /></>}
+
+      {pantalla === "catalogo" && !verSolicitudes && <><button type="button" onClick={volverMenu}>← Volver al menú</button><CatalogoAdmin categorias={catalogoItems} persistido={catalogoPersistido} onCatalogoChange={setCatalogoItems} onRecargar={recargarCatalogo} /></>}
+
+      {pantalla === "lista" && !verSolicitudes && (
         <div>
           <button type="button" onClick={volverMenu}>← Volver</button>
           <h3>Negocios registrados</h3>
@@ -827,7 +837,7 @@ function Admin() {
                   <strong>{nombreMostrar}</strong>
                   {item.nombreNegocio && <p>👤 Responsable: {responsableMostrar}</p>}
                   <p>📂 {item.grupo}</p>
-                  <p>🔧 {Array.isArray(item.especialidades) ? item.especialidades.filter((e) => e !== "Otro").join(", ") : item.especialidad}</p>
+                  <p>🔧 {Array.isArray(item.especialidades) ? item.especialidades.filter((e) => !esEspecialidadOtros(e)).join(", ") : item.especialidad}</p>
                   {item.otroEspecialidad && <p>✏️ Otro: {item.otroEspecialidad}</p>}
                   <p>📍 {item.barrio}</p>
                   <div className="admin-acciones">
@@ -841,7 +851,7 @@ function Admin() {
         </div>
       )}
 
-      {pantalla === "formulario" && (
+      {pantalla === "formulario" && !verSolicitudes && (
         <div>
           <button type="button" onClick={volverMenu}>← Volver</button>
           {editando !== null && (
@@ -858,31 +868,16 @@ function Admin() {
 
             <label>Categoría</label>
             <select name="grupo" value={negocio.grupo} onChange={cambiarDato}>
-              <option value="Técnicos">Técnicos y reparaciones</option>
-              <option value="Hogar">Hogar, cuidado y oficios</option>
-              <option value="Restaurantes">Comidas y bebidas</option>
-              <option value="Belleza">Belleza y bienestar</option>
-              <option value="Tienda">Comercio / Tiendas</option>
-              <option value="Moda">Moda, ropa y calzado</option>
-              <option value="Profesionales">Profesionales</option>
-              <option value="Costura">Confección y arreglos</option>
-              <option value="Transporte">Transporte y domicilios</option>
+              {catalogoItems.map(({ nombre }) => <option key={nombre} value={nombre}>{nombre}</option>)}
             </select>
 
             <label>Especialidades</label>
             <p className="ayuda-horario">Selecciona una o varias opciones.</p>
-            <div className="especialidades-belleza" style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", width: "100%", textAlign: "left" }}>
-              {opcionesEspecialidad.map((especialidad) => (
-                <label key={especialidad} className="opcion-especialidad" style={{ display: "grid", gridTemplateColumns: "22px minmax(0, 1fr)", alignItems: "center", columnGap: "8px", width: "100%", maxWidth: "100%", boxSizing: "border-box", marginBottom: "8px", padding: 0, textAlign: "left", cursor: "pointer" }}>
-                  <input type="checkbox" checked={negocio.especialidades.includes(especialidad)} onChange={() => cambiarEspecialidad(especialidad)} style={{ margin: 0, width: "16px", height: "16px" }} />
-                  <span style={{ display: "block", width: "100%", minWidth: 0, margin: 0, padding: 0, textAlign: "left", overflowWrap: "break-word" }}>{especialidad}</span>
-                </label>
-              ))}
-            </div>
+            <SelectorEspecialidades categoria={negocio.grupo} catalogo={catalogo} seleccionadas={negocio.especialidades} onChange={(especialidades) => { setMensajeGuardadoAdmin(null); setNegocio((actual) => ({ ...actual, especialidades })); setCamposModificados((actual) => new Set([...actual, "especialidades"])); }} />
 
-            {negocio.especialidades.includes("Otro") && (
+            {negocio.especialidades.some(esEspecialidadOtros) && (
               <>
-                <label>¿Cuál otro servicio?</label>
+                <label>Describe el oficio o servicio seleccionado en «Otros»</label>
                 <input name="otroEspecialidad" value={negocio.otroEspecialidad} onChange={cambiarDato} placeholder="Escribe aquí el servicio" required />
               </>
             )}
@@ -891,39 +886,41 @@ function Admin() {
             <textarea name="descripcion" value={negocio.descripcion} onChange={cambiarDato} placeholder="Describe brevemente los servicios que ofrece" />
             <p className="ayuda-horario">Aquí puedes escribir detalles. Por ejemplo: tintes, balayage, keratina, uñas, maquillaje, reparaciones específicas, tipos de comida, etc.</p>
 
+            <FotoNegocioField
+              value={negocio.foto}
+              fileName={negocio.fotoNombre}
+              onChange={(foto, fotoNombre) => {
+                setMensajeGuardadoAdmin(null);
+                setNegocio((actual) => ({ ...actual, foto, fotoNombre }));
+                setCamposModificados((actual) => new Set([...actual, "foto"]));
+              }}
+              onProcessingChange={setFotoProcesandoAdmin}
+              disabled={guardandoNegocio}
+            />
+            {!negocio.foto && <div className="admin-foto-predeterminada"><small>Si dejas este campo vacío, se mostrará la imagen general.</small><img src="/logo.png.png" alt="Imagen general predeterminada de Talentosos Somos Todos" /></div>}
+
             <label>Barrio</label>
             <input name="barrio" value={negocio.barrio} onChange={cambiarDato} placeholder="Ej: El Rocío" required />
 
             <label>Tipo de atención</label>
             <select name="tipoAtencion" value={negocio.tipoAtencion} onChange={cambiarDato}>
-              <option>Domicilio</option><option>Local</option><option>Local y domicilio</option>
+      <option>Domicilio</option><option>Local</option><option>Local y domicilio</option><option>Solo WhatsApp</option><option>Domicilio y WhatsApp</option><option>Local y WhatsApp</option><option>Local, domicilio y WhatsApp</option>
             </select>
 
-            <label>Dirección</label>
-            <input name="direccion" value={negocio.direccion} onChange={cambiarDato} placeholder="Solo si tiene local" />
+            {requiereDireccionLocal(negocio.tipoAtencion) && <>
+              <label>Dirección</label>
+              <input name="direccion" value={negocio.direccion} onChange={cambiarDato} placeholder="Dirección, conjunto o referencia" required />
+            </>}
 
-            <label>Teléfono / WhatsApp</label>
-            <input name="telefono" value={negocio.telefono} onChange={cambiarDato} placeholder="Ej: 3156206209" required />
+            <label className={negocio.telefono && !telefonoTieneFormatoValido(negocio.telefono) ? "campo-admin-error" : "campo-admin"}>Teléfono / WhatsApp
+              <input name="telefono" value={negocio.telefono ?? ""} onChange={cambiarDato} placeholder="Ej: 3156206209" />
+              {negocio.telefono && !telefonoTieneFormatoValido(negocio.telefono) && <span className="error-campo" role="alert">El número guardado no cumple el formato de celular esperado. Se conserva tal como está si no lo cambias.</span>}
+            </label>
 
-            <h3>Horarios</h3>
-            <label>Lunes a viernes</label>
-            <input name="lunesViernes" value={negocio.lunesViernes} onChange={cambiarDato} placeholder="08:00-12:00, 14:00-18:00" />
-            <label>Sábado</label>
-            <input name="sabado" value={negocio.sabado} onChange={cambiarDato} placeholder="08:00-13:00" />
-            <label>Domingo</label>
-            <input name="domingo" value={negocio.domingo} onChange={cambiarDato} placeholder="No atiende" />
-            <label>Festivos</label>
-            <select name="festivos" value={negocio.festivos} onChange={cambiarDato}><option>No atiende</option><option>Atiende</option></select>
+            <HorarioAtencionForm value={negocio} onChange={cambiarHorario} disabled={guardandoNegocio} mostrarAdvertencias />
 
-            {negocio.festivos === "Atiende" && (
-              <>
-                <label>Horario en festivos</label>
-                <input name="horarioFestivos" value={negocio.horarioFestivos} onChange={cambiarDato} placeholder="Ej: 09:00-13:00" />
-                <p className="ayuda-horario">Puedes escribir uno o dos horarios. Ejemplo: 08:00-12:00, 14:00-18:00</p>
-              </>
-            )}
-
-            <button type="submit">{editando !== null ? "💾 Guardar cambios" : "💾 Guardar negocio"}</button>
+            {mensajeGuardadoAdmin && <p className={`mensaje-inscripcion ${mensajeGuardadoAdmin.tipo === "error" ? "error" : "guardado-exito"}`} role={mensajeGuardadoAdmin.tipo === "error" ? "alert" : "status"}>{mensajeGuardadoAdmin.texto}</p>}
+            <button type="submit" disabled={guardandoNegocio || fotoProcesandoAdmin || (editando !== null && camposModificados.size === 0)}>{fotoProcesandoAdmin ? "Comprimiendo foto…" : guardandoNegocio ? "Guardando…" : editando !== null ? "💾 Guardar cambios" : "💾 Guardar negocio"}</button>
             {editando !== null && <button type="button" className="boton-cancelar" onClick={volverMenu}>Cancelar edición</button>}
           </form>
         </div>

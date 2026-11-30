@@ -1,0 +1,38 @@
+# Mantener exclusiones locales de Git para que no se empaqueten por error.
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+node_modules
+dist
+dist-ssr
+*.local
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.vercel
+.env*
+supabase/
+SUPABASE_SETUP.md
+
+# Claves privadas y archivos de credenciales locales.
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+.secrets/
+
+# Copias locales de respaldo: conservarlas en el computador, fuera del despliegue.
+src/components/Admin - copia.jsx
+src/components/Destacados_paginablanca.jsx
