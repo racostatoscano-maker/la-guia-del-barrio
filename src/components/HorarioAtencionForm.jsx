@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useState } from "react";
 import { advertenciasHorario } from "../data/inscripciones";
 
 const DIAS_SEMANA = [
@@ -7,17 +8,34 @@ const DIAS_SEMANA = [
 
 function atencionSoloWhatsApp(tipo) { return tipo === "Solo WhatsApp"; }
 
-export default function HorarioAtencionForm({ value, onChange, errores = {}, disabled = false, mostrarAdvertencias = false }) {
-  if (atencionSoloWhatsApp(value.tipoAtencion)) {
-    return <section className="horario-atencion-form"><h3>Horarios de atención</h3><p className="ayuda-horario">Al atender únicamente por WhatsApp, no necesitas indicar horarios.</p></section>;
-  }
+export default function HorarioAtencionForm({ value, onChange, onHorarioChange, onConfirmarCorreccion, errores = {}, disabled = false, mostrarAdvertencias = false }) {
   const diasDescanso = Array.isArray(value.diasDescanso) ? value.diasDescanso : [];
   const descansa = value.descansaSemana === "Descansa determinados días";
   const trabajaEntreSemana = !descansa || diasDescanso.length < DIAS_SEMANA.length;
+  const avisosHorario = useMemo(() => mostrarAdvertencias ? advertenciasHorario(value) : [], [mostrarAdvertencias, value]);
+  const [propuestas, setPropuestas] = useState({});
+  useEffect(() => {
+    setPropuestas((actuales) => {
+      const siguientes = { ...actuales };
+      let cambio = false;
+      avisosHorario.forEach((aviso) => {
+        const claveActual = `${aviso.campo}__actualObservado`;
+        if (!Object.hasOwn(actuales, aviso.campo) || actuales[claveActual] !== aviso.actual) {
+          siguientes[aviso.campo] = aviso.actual;
+          siguientes[claveActual] = aviso.actual;
+          cambio = true;
+        }
+      });
+      return cambio ? siguientes : actuales;
+    });
+  }, [avisosHorario]);
+  if (atencionSoloWhatsApp(value.tipoAtencion)) {
+    return <section className="horario-atencion-form"><h3>Horarios de atención</h3><p className="ayuda-horario">Al atender únicamente por WhatsApp, no necesitas indicar horarios.</p></section>;
+  }
   const campo = (label, nombre, placeholder, requerido = false) => (
     <label className={`campo-inscripcion ${errores[nombre] ? "con-error" : ""}`} key={nombre}>
       <span>{label}{requerido ? " *" : ""}</span>
-      <input value={value[nombre] || ""} onChange={(event) => onChange(nombre, event.target.value)} placeholder={placeholder} disabled={disabled} required={requerido} />
+      <input value={value[nombre] || ""} onChange={(event) => (onHorarioChange || onChange)(nombre, event.target.value)} placeholder={placeholder} disabled={disabled} readOnly={mostrarAdvertencias && avisosHorario.some((aviso) => aviso.campo === nombre)} required={requerido} />
       {errores[nombre] && <span className="error-campo" role="alert">{errores[nombre]}</span>}
     </label>
   );
@@ -38,16 +56,29 @@ export default function HorarioAtencionForm({ value, onChange, errores = {}, dis
     <section className="horario-atencion-form">
       <h3>Horarios de atención</h3>
       <p className="ayuda-horario">Escribe el horario como lo entiendes. La administradora podrá revisarlo y corregirlo antes de publicar.</p>
-      {mostrarAdvertencias && advertenciasHorario(value).map((aviso) => (
+      {avisosHorario.map((aviso) => (
         <div className="aviso-horario-libre" role="status" key={aviso.campo}>
           <strong>Revisar horario de {aviso.etiqueta}</strong>
           <p>{aviso.mensaje}</p>
-          {aviso.tipo === "ambiguo" && <p>Posibles interpretaciones:</p>}
-          {aviso.sugerencias.length > 0
-            ? <div className="sugerencias-horario">{aviso.sugerencias.map((sugerencia) => <button type="button" key={sugerencia.valor} disabled={disabled} onClick={() => onChange(aviso.campo, sugerencia.valor)}>{aviso.tipo === "ambiguo" ? "Usar " : "Corregir a "}{sugerencia.etiqueta}</button>)}</div>
-            : <p>No hay una propuesta automática segura. Puedes corregir el campo directamente; no se inventarán horas.</p>}
+          <p><strong>Texto original recibido:</strong> “{aviso.original || "(vacío)"}”</p>
+          {aviso.actual !== aviso.original && <p><strong>Texto en revisión:</strong> “{aviso.actual || "(vacío)"}”</p>}
+          {aviso.sugerencias.length > 0 && <>
+            <p>Opciones orientativas. Revisa cuál coincide con el horario real:</p>
+            <div className="sugerencias-horario">{aviso.sugerencias.map((sugerencia) => <button type="button" key={sugerencia.valor} disabled={disabled} onClick={() => setPropuestas((actuales) => ({ ...actuales, [aviso.campo]: sugerencia.valor }))}>{sugerencia.etiqueta}</button>)}</div>
+          </>}
+          <label className="campo-inscripcion correccion-horario-propuesta">
+            <span>Corrección propuesta (puedes modificarla)</span>
+            <input value={propuestas[aviso.campo] ?? aviso.actual} onChange={(event) => setPropuestas((actuales) => ({ ...actuales, [aviso.campo]: event.target.value }))} disabled={disabled} />
+          </label>
+          <button type="button" disabled={disabled || !String(propuestas[aviso.campo] ?? aviso.actual).trim()} onClick={() => onConfirmarCorreccion?.(aviso.campo, String(propuestas[aviso.campo] ?? aviso.actual).trim())}>Confirmar esta corrección</button>
+          {aviso.tipo === "confirmar" && <p>La aprobación y el guardado de este cambio quedan pendientes de tu confirmación.</p>}
+          {aviso.tipo !== "confirmar" && aviso.sugerencias.length === 0 && <p>No hay una propuesta segura automática. Escribe la corrección que corresponda y confírmala.</p>}
         </div>
       ))}
+      {Object.entries(value.horariosOriginalesAdmin || {}).filter(([campo, original]) => original && original !== value[campo]).map(([campo, original]) => {
+        const etiqueta = { lunesViernes: "lunes a viernes", sabado: "sábado", domingo: "domingo", horarioFestivos: "festivos" }[campo] || campo;
+        return <p className="referencia-horario-original" key={campo}><strong>Referencia original de {etiqueta}:</strong> “{original}”</p>;
+      })}
       {value.horarioSemanaLegacy && <div className="resumen-avisos"><strong>Esta ficha antigua tiene horarios distintos por día:</strong><ul>{DIAS_SEMANA.map(([dia, nombre]) => value.horarioSemanaLegacy[dia] && <li key={dia}>{nombre}: {value.horarioSemanaLegacy[dia]}</li>)}</ul><p>Se conservarán mientras no cambies el horario común o los días de descanso.</p></div>}
       {campo("Lunes a viernes", "lunesViernes", "Ej. 8:00 a 12:00 y 2:00 a 6:00", trabajaEntreSemana)}
       <label className="campo-inscripcion">

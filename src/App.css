@@ -809,6 +809,8 @@ textarea {
 .sugerencias-horario { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
 .sugerencias-horario button { padding: 6px 9px; border: 1px solid #a87918; border-radius: 6px; background: #fff; color: #604309; cursor: pointer; }
 .sugerencias-horario button:disabled { opacity: .6; cursor: wait; }
+.correccion-horario-propuesta { margin: 10px 0 7px; }
+.referencia-horario-original { margin: 7px 0; padding: 8px 10px; border-left: 3px solid #6c8da9; border-radius: 4px; background: #f2f7fb; color: #29465d; font-size: .9rem; }
 .indicador-errores { display: inline-block; margin: 6px 0; border-radius: 20px; padding: 4px 9px; font-size: .85rem; font-weight: 700; }
 .indicador-errores.hay-errores { background: #ffebee; color: #b71c1c; }
 .indicador-errores.hay-avisos { background: #fff3cd; color: #805b00; }

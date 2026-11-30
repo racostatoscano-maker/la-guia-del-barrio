@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../supabase";
 import { esEspecialidadOtros, SUBCATEGORIAS } from "../data/categorias";
-import { CATEGORIA_PERSONALIZADA, combinarDatosCorregidosSolicitud, datosNegocioDesdeFormulario, erroresHorarioParaAprobar, formularioDesdeSolicitud, requiereDireccionLocal, validarFormularioNegocio } from "../data/inscripciones";
+import { CATEGORIA_PERSONALIZADA, combinarDatosCorregidosSolicitud, confirmarCorreccionHorarioAdmin, correccionesHorarioPendientesConfirmacion, datosNegocioDesdeFormulario, erroresHorarioParaAprobar, formularioDesdeSolicitud, marcarCorreccionHorarioAdmin, requiereDireccionLocal, validarFormularioNegocio } from "../data/inscripciones";
 import SelectorEspecialidades from "./SelectorEspecialidades";
 import HorarioAtencionForm from "./HorarioAtencionForm";
 import FotoNegocioField from "./FotoNegocioField";
@@ -41,6 +41,7 @@ export default function SolicitudesAdmin({ onAprobada, catalogo = SUBCATEGORIAS 
   const erroresFormulario = formulario ? {
     ...validarFormularioNegocio(formulario, catalogo),
     ...(seleccionada?.estado === "pendiente" ? erroresHorarioParaAprobar(formulario) : {}),
+    ...Object.fromEntries(correccionesHorarioPendientesConfirmacion(formulario).map((campo) => [campo, "Confirma la corrección de este horario antes de guardarlo o aprobarlo."])),
   } : {};
 
   const actualizarContexto = (vista, estado = estadoVista, solicitudId = null) => {
@@ -103,6 +104,8 @@ export default function SolicitudesAdmin({ onAprobada, catalogo = SUBCATEGORIAS 
       if (listaError) errorCarga = `No se pudieron cargar las fichas para vincular: ${listaError.message}`;
       else negocios = data || [];
     }
+    const horariosReferenciaAdmin = Object.fromEntries(["lunesViernes", "sabado", "domingo", "horarioFestivos"].map((campo) => [campo, formularioBase[campo] || ""]));
+    formularioBase = { ...formularioBase, horariosReferenciaAdmin, horariosCorreccionPendienteAdmin: {} };
     const borrador = retomarBorrador ? leerBorradorSolicitud(undefined, solicitud.id, solicitud.estado) : null;
     const formularioRestaurado = borrador ? { ...formularioBase, ...borrador.formulario } : formularioBase;
     setSeleccionada(solicitud); setFormulario(formularioRestaurado);
@@ -145,8 +148,22 @@ export default function SolicitudesAdmin({ onAprobada, catalogo = SUBCATEGORIAS 
     });
     setCamposModificados((actual) => new Set([...actual, name, ...(name === "grupo" ? ["especialidades", "otroEspecialidad"] : [])]));
   };
+  const cambiarHorario = (name, value) => {
+    setMensajeGuardado("");
+    setFormulario((actual) => marcarCorreccionHorarioAdmin(actual, name, value));
+    setCamposModificados((actual) => new Set([...actual, name]));
+  };
+  const confirmarCorreccionHorario = (name, value) => {
+    setMensajeGuardado("");
+    setFormulario((actual) => confirmarCorreccionHorarioAdmin(actual, name, value));
+    setCamposModificados((actual) => new Set([...actual, name, "horariosOriginalesAdmin"]));
+  };
   const guardar = async () => {
     if (!seleccionada || guardandoRef.current) return false;
+    if (correccionesHorarioPendientesConfirmacion(formulario).length) {
+      setError("Confirma cada corrección de horario antes de guardarla.");
+      return false;
+    }
     guardandoRef.current = true;
     setOcupado(true);
     setError(""); setMensajeGuardado("");
@@ -213,6 +230,11 @@ export default function SolicitudesAdmin({ onAprobada, catalogo = SUBCATEGORIAS 
     if (Object.keys(erroresFormulario).length) { setError("Corrige los campos marcados en rojo antes de aprobar."); return; }
     setOcupado(true); setError("");
     try {
+      if (camposModificados.size > 0) {
+        const datosInscripcion = combinarDatosCorregidosSolicitud(seleccionada.datos, formulario, camposModificados);
+        const { error: guardarDatosError } = await supabase.from("inscripciones").update({ datos: datosInscripcion }).eq("id", seleccionada.id).eq("estado", "pendiente");
+        if (guardarDatosError) throw guardarDatosError;
+      }
       const datos = datosNegocioDesdeFormulario(formulario);
       const { data: negocioPublicado, error: aprobarError } = await supabase.rpc("admin_aprobar_inscripcion", { p_inscripcion_id: seleccionada.id, p_datos_negocio: datos });
       if (aprobarError) throw aprobarError;
@@ -274,7 +296,7 @@ export default function SolicitudesAdmin({ onAprobada, catalogo = SUBCATEGORIAS 
         {campo("Tipo de atención", "tipoAtencion", { options: ["Domicilio", "Local", "Local y domicilio", "Solo WhatsApp", "Domicilio y WhatsApp", "Local y WhatsApp", "Local, domicilio y WhatsApp"] })}
         {requiereDireccionLocal(formulario.tipoAtencion) && campo("Dirección o ubicación", "direccion", { required: true })}
         {campo("Barrio", "barrio", { required: true })}
-        <HorarioAtencionForm value={formulario} onChange={cambiar} errores={erroresFormulario} disabled={seleccionada.estado === "rechazado"} mostrarAdvertencias />
+        <HorarioAtencionForm value={formulario} onChange={cambiar} onHorarioChange={cambiarHorario} onConfirmarCorreccion={confirmarCorreccionHorario} errores={erroresFormulario} disabled={seleccionada.estado === "rechazado"} mostrarAdvertencias />
         {Object.keys(erroresFormulario).length > 0 && <div className={seleccionada.estado === "pendiente" ? "resumen-errores" : "resumen-avisos"} role="status"><strong>{seleccionada.estado === "pendiente" ? `${Object.keys(erroresFormulario).length} errores que bloquean la aprobación:` : `${Object.keys(erroresFormulario).length} avisos de revisión; la ficha ya está publicada:`}</strong><ul>{Object.values(erroresFormulario).map((texto) => <li key={texto}>{texto}</li>)}</ul></div>}
         {error && <p className="mensaje-inscripcion error" role="alert">{error}</p>}
         {seleccionada.estado === "pendiente" && <div className="acciones-solicitud"><button type="button" disabled={ocupado || fotoProcesando} onClick={guardar}>Guardar correcciones</button>{mensajeGuardado === "Correcciones guardadas correctamente. La solicitud sigue pendiente." && <button type="button" disabled={ocupado || fotoProcesando} className="boton-cancelar" onClick={volverALista}>Volver a solicitudes pendientes</button>}<button type="button" disabled={ocupado || fotoProcesando || Object.keys(erroresFormulario).length > 0} onClick={aprobar}>Aprobar y publicar</button><button type="button" disabled={ocupado || fotoProcesando} className="boton-rechazar" onClick={rechazar}>Rechazar</button></div>}

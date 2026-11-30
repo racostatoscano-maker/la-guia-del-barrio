@@ -116,7 +116,7 @@ export function horarioTieneError(texto) {
 
 function formatoDiaSiguienteExplicito(texto) {
   const limpio = String(texto || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  return /^\s*\d{1,2}(?::\d{2})?\s*(?:p\.?\s*m\.?|pm)\s*(?:a|-)\s*\d{1,2}(?::\d{2})?\s*(?:a\.?\s*m\.?|am)\s*\(?(?:del\s+)?dia\s+siguiente\)?\s*$/i.test(limpio);
+  return /^\s*\d{1,2}(?::\d{2})?\s*(?:a\.?\s*m\.?|p\.?\s*m\.?|am|pm)\s*(?:a|-)\s*\d{1,2}(?::\d{2})?\s*(?:a\.?\s*m\.?|p\.?\s*m\.?|am|pm)\s*\(?(?:del\s+)?dia\s+siguiente\)?\s*$/i.test(limpio);
 }
 
 function horarioDescriptivoInterpretable(texto) {
@@ -143,21 +143,25 @@ function formatoRangoDecimal(texto) {
 
 function alternativasRangoAmbiguo(texto, rangoInterpretado) {
   const partes = String(texto || "").trim().match(/^(\d{1,2})(?::\d{2})?\s*(?:-|a)\s*(\d{1,2})(?::\d{2})?$/i);
-  if (!partes || !rangoInterpretado) return [];
-  const [inicio, fin] = rangoInterpretado;
+  if (!partes) return [];
+  const horaInicio = Number(partes[1]);
+  const horaFin = Number(partes[2]);
+  const [inicio, fin] = rangoInterpretado || [
+    `${String(horaInicio % 12 || 12).padStart(2, "0")}:00`,
+    `${String((horaFin % 12 || 12) + 12).padStart(2, "0")}:00`,
+  ];
   const formatear = (hora) => {
     const [horas, minutos] = hora.split(":").map(Number);
     const sufijo = horas >= 12 ? "p. m." : "a. m.";
     return `${horas % 12 || 12}:${String(minutos).padStart(2, "0")} ${sufijo}`;
   };
   const primera = { etiqueta: `${formatear(inicio)} a ${formatear(fin)}`, valor: `${formatear(inicio)} a ${formatear(fin)}` };
-  const horaInicio = Number(partes[1]);
-  const horaFin = Number(partes[2]);
-  const inicioNoche = horaInicio === 12 ? 12 : (horaInicio % 12) + 12;
-  const finMadrugada = horaFin === 12 ? 0 : horaFin % 12;
+  const segundaInicio = horaInicio === horaFin ? horaInicio % 12 || 12 : (horaInicio === 12 ? 12 : (horaInicio % 12) + 12);
+  const segundaPeriodo = horaInicio === horaFin ? "a. m." : "p. m.";
+  const finMadrugada = horaFin % 12 || 12;
   const segunda = {
-    etiqueta: `${inicioNoche % 12 || 12}:00 p. m. a ${finMadrugada % 12 || 12}:00 a. m. del día siguiente`,
-    valor: `${inicioNoche % 12 || 12}:00 p. m. a ${finMadrugada % 12 || 12}:00 a. m. del día siguiente`,
+    etiqueta: `${segundaInicio}:00 ${segundaPeriodo} a ${finMadrugada}:00 a. m. del día siguiente`,
+    valor: `${segundaInicio}:00 ${segundaPeriodo} a ${finMadrugada}:00 a. m. del día siguiente`,
   };
   return [primera, segunda];
 }
@@ -170,12 +174,15 @@ export function analizarHorario(texto) {
 
   const rangos = convertirRangosHorario(valor);
   const segmentos = valor.replace(/[–—]/g, "-").split(/\s*,\s*|\s*;\s*|\s+y\s+/i);
-  const ambiguo = rangos && segmentos.length === 1 && !/\b(?:am|pm|a\.?\s*m\.?|p\.?\s*m\.?)\b/i.test(valor)
-    && (() => {
-      const partes = segmentos[0].match(/^\s*(\d{1,2})(?::\d{2})?\s*(?:-|a)\s*(\d{1,2})(?::\d{2})?\s*$/i);
-      return Boolean(partes && Number(partes[2]) < Number(partes[1]) && Number(partes[1]) <= 12 && Number(partes[2]) <= 12);
-    })();
-  if (ambiguo) return { tipo: "ambiguo", sugerencias: alternativasRangoAmbiguo(valor, rangos[0]) };
+  const partesSinPeriodo = segmentos.length === 1
+    ? segmentos[0].match(/^\s*(\d{1,2})(?::\d{2})?\s*(?:-|a)\s*(\d{1,2})(?::\d{2})?\s*$/i)
+    : null;
+  const ambiguo = partesSinPeriodo
+    && !/\b(?:am|pm|a\.?\s*m\.?|p\.?\s*m\.?)\b/i.test(valor)
+    && Number(partesSinPeriodo[1]) <= 12
+    && Number(partesSinPeriodo[2]) <= 12
+    && Number(partesSinPeriodo[2]) <= Number(partesSinPeriodo[1]);
+  if (ambiguo) return { tipo: "ambiguo", sugerencias: alternativasRangoAmbiguo(valor, rangos?.[0]) };
   if (rangos) return { tipo: "correcto", sugerencias: [] };
   return { tipo: "no_interpretable", sugerencias: formatoRangoDecimal(valor) };
 }
@@ -214,28 +221,67 @@ export function advertenciasHorario(formulario = {}) {
     if (formulario[estado] === "Atiende" && String(formulario[campo] || "").trim()) campos.push([campo, etiqueta]);
   }
   return campos.flatMap(([campo, etiqueta]) => {
-    const analisis = analizarHorario(formulario[campo]);
-    if (analisis.tipo === "correcto") return [];
+    const actual = String(formulario[campo] || "").trim();
+    const analisis = analizarHorario(actual);
+    const pendienteConfirmacion = formulario.horariosCorreccionPendienteAdmin?.[campo] === true;
+    if (analisis.tipo === "correcto" && !pendienteConfirmacion) return [];
+    const original = String(formulario.horariosOriginalesAdmin?.[campo]
+      ?? formulario.horariosReferenciaAdmin?.[campo]
+      ?? actual).trim();
+    const tipo = pendienteConfirmacion ? "confirmar" : analisis.tipo;
     return [{
       campo,
       etiqueta,
-      original: String(formulario[campo] || "").trim(),
-      tipo: analisis.tipo,
+      original,
+      actual,
+      tipo,
       sugerencias: analisis.sugerencias,
-      mensaje: analisis.tipo === "ambiguo"
-        ? `El horario de ${etiqueta} admite más de una interpretación. El texto original se conserva hasta que elijas una opción.`
-        : `No pude interpretar el horario de ${etiqueta}. El texto original se conserva; corrígelo si puedes inferir el formato sin inventar horas.`,
+      mensaje: pendienteConfirmacion
+        ? `Has escrito una modificación para ${etiqueta}. Revisa el texto propuesto y confirma que corresponde al horario real.`
+        : analisis.tipo === "ambiguo"
+          ? `El horario de ${etiqueta} admite más de una interpretación. La administración debe elegir la que corresponda a la realidad.`
+          : `No se puede interpretar el horario de ${etiqueta}. El formato o las horas no permiten deducir un rango con seguridad.`,
     }];
   });
 }
 
 export function erroresHorarioParaAprobar(formulario = {}) {
-  return Object.fromEntries(advertenciasHorario(formulario).map((aviso) => [
+  return Object.fromEntries(advertenciasHorario(formulario).filter((aviso) => aviso.tipo !== "confirmar").map((aviso) => [
     aviso.campo,
     aviso.tipo === "ambiguo"
       ? `El horario de ${aviso.etiqueta} admite más de una interpretación. Corrígelo antes de aprobar.`
       : `No se puede interpretar el horario de ${aviso.etiqueta}. Corrígelo antes de aprobar; el texto original se conserva hasta que lo edites.`,
   ]));
+}
+
+export function marcarCorreccionHorarioAdmin(formulario = {}, campo, texto) {
+  const referencias = { ...(formulario.horariosReferenciaAdmin || {}) };
+  if (!Object.hasOwn(referencias, campo)) referencias[campo] = String(formulario[campo] || "");
+  return {
+    ...formulario,
+    [campo]: texto,
+    horariosReferenciaAdmin: referencias,
+    horariosCorreccionPendienteAdmin: { ...(formulario.horariosCorreccionPendienteAdmin || {}), [campo]: true },
+  };
+}
+
+export function confirmarCorreccionHorarioAdmin(formulario = {}, campo, texto) {
+  const originales = { ...(formulario.horariosOriginalesAdmin || {}) };
+  if (!Object.hasOwn(originales, campo)) {
+    originales[campo] = String(formulario.horariosReferenciaAdmin?.[campo] ?? formulario[campo] ?? "");
+  }
+  return {
+    ...formulario,
+    [campo]: texto,
+    horariosOriginalesAdmin: originales,
+    horariosCorreccionPendienteAdmin: { ...(formulario.horariosCorreccionPendienteAdmin || {}), [campo]: false },
+  };
+}
+
+export function correccionesHorarioPendientesConfirmacion(formulario = {}) {
+  return Object.entries(formulario.horariosCorreccionPendienteAdmin || {})
+    .filter(([, pendiente]) => pendiente === true)
+    .map(([campo]) => campo);
 }
 
 export function validarFormularioNegocio(formulario = {}, catalogo = SUBCATEGORIAS, opciones = {}) {
@@ -425,11 +471,15 @@ export function formularioDesdeSolicitud(datos = {}) {
     horarioFestivos: atiendeFestivos === "Atiende" ? horarioFestivosGuardado : "",
     foto: datos.foto || "",
     fotoNombre: datos.fotoNombre || "",
+    horariosOriginalesAdmin: datos.horarios_originales_admin || {},
   };
 }
 
 export function combinarDatosCorregidosSolicitud(datosOriginales = {}, formulario = {}, camposModificados = []) {
   const datos = { ...datosOriginales };
-  for (const campo of camposModificados) datos[campo] = formulario[campo];
+  for (const campo of camposModificados) {
+    if (campo === "horariosOriginalesAdmin") datos.horarios_originales_admin = formulario.horariosOriginalesAdmin || {};
+    else datos[campo] = formulario[campo];
+  }
   return datos;
 }

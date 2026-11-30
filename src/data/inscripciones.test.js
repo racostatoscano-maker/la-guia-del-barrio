@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analizarHorario, CATEGORIA_PERSONALIZADA, advertenciasHorario, combinarDatosCorregidosSolicitud, convertirRangosHorario, datosNegocioDesdeFormulario, erroresHorarioParaAprobar, formatearHorarioVisible, horarioEsAmbiguo, normalizarTextoHorario, validarFormularioNegocio } from "./inscripciones.js";
+import { analizarHorario, CATEGORIA_PERSONALIZADA, advertenciasHorario, combinarDatosCorregidosSolicitud, confirmarCorreccionHorarioAdmin, convertirRangosHorario, correccionesHorarioPendientesConfirmacion, datosNegocioDesdeFormulario, erroresHorarioParaAprobar, formatearHorarioVisible, horarioEsAmbiguo, marcarCorreccionHorarioAdmin, normalizarTextoHorario, validarFormularioNegocio } from "./inscripciones.js";
 import { CATEGORIAS_NEGOCIO, esEspecialidadOtros, normalizarEspecialidades, opcionesEspecialidad, opcionesEspecialidadConGuardadas, SUBCATEGORIAS } from "./categorias.js";
 import { formularioDesdeSolicitud } from "./inscripciones.js";
 import { buscarNegocioDeInscripcion, combinarFormularioConFichaPublicada, construirPatchEdicionNegocio, especialidadesDesdeNegocio, resolverTelefonoParaGuardar, telefonoDesdeNegocio, telefonoTieneFormatoValido } from "./edicionNegocio.js";
@@ -101,7 +101,7 @@ test("solo advierte en administración sobre horarios ambiguos o no interpretabl
   assert.equal(noInterpretable[0].original, "8.00-12.00");
   assert.equal(noInterpretable[0].sugerencias[0].valor, "8:00 a 12:00");
   const horarioQueBloquea = erroresHorarioParaAprobar({ ...base, lunesViernes: "8 a 8", sabado: "No atiende" });
-  assert.match(horarioQueBloquea.lunesViernes, /No se puede interpretar/);
+  assert.match(horarioQueBloquea.lunesViernes, /más de una interpretación/);
   assert.equal(erroresHorarioParaAprobar({ ...base, lunesViernes: "8 a 18", sabado: "No atiende" }).lunesViernes, undefined);
   assert.match(erroresHorarioParaAprobar({ ...base, lunesViernes: "6-4", sabado: "No atiende" }).lunesViernes, /más de una interpretación/);
   for (const texto of ["Todo el día", "Con cita previa", "De 8 de la mañana a 5 de la tarde."]) {
@@ -134,7 +134,58 @@ test("la solicitud consultada en Supabase se muestra en administración tal como
   const formularioAdmin = formularioDesdeSolicitud(filaSinDatosPersonales);
   assert.deepEqual(formularioAdmin.especialidades, ["Música en vivo"]);
   assert.equal(formularioAdmin.lunesViernes, "8 a 8");
-  assert.match(erroresHorarioParaAprobar(formularioAdmin).lunesViernes, /No se puede interpretar/);
+  assert.match(erroresHorarioParaAprobar(formularioAdmin).lunesViernes, /más de una interpretación/);
+});
+
+test("administración ofrece alternativas explícitas para el rango ambiguo 8 a 8", () => {
+  const analisis = analizarHorario("8 a 8");
+  assert.equal(analisis.tipo, "ambiguo");
+  assert.deepEqual(analisis.sugerencias.map((item) => item.etiqueta), [
+    "8:00 a. m. a 8:00 p. m.",
+    "8:00 a. m. a 8:00 a. m. del día siguiente",
+  ]);
+  assert.equal(analizarHorario(analisis.sugerencias[0].valor).tipo, "correcto");
+  assert.equal(analizarHorario(analisis.sugerencias[1].valor).tipo, "correcto");
+});
+
+test("administración revisa lunes a viernes, sábado, domingo y festivos sin elegir correcciones", () => {
+  const formulario = {
+    tipoAtencion: "Domicilio", descansaSemana: "No descansa", lunesViernes: "8 a 8",
+    atiendeSabado: "Atiende", sabado: "horario desconocido",
+    atiendeDomingo: "Atiende", domingo: "9-3", festivos: "Atiende", horarioFestivos: "11 a 11",
+  };
+  const avisos = advertenciasHorario(formulario);
+  assert.deepEqual(avisos.map((aviso) => aviso.campo), ["lunesViernes", "sabado", "domingo", "horarioFestivos"]);
+  assert.equal(avisos[0].original, "8 a 8");
+  assert.equal(avisos[0].actual, "8 a 8");
+  assert.equal(avisos[0].tipo, "ambiguo");
+  assert.deepEqual(formulario, {
+    tipoAtencion: "Domicilio", descansaSemana: "No descansa", lunesViernes: "8 a 8",
+    atiendeSabado: "Atiende", sabado: "horario desconocido",
+    atiendeDomingo: "Atiende", domingo: "9-3", festivos: "Atiende", horarioFestivos: "11 a 11",
+  }, "analizar horarios no debe mutar lo que escribió la persona");
+  assert.ok(erroresHorarioParaAprobar(formulario).lunesViernes);
+  assert.ok(erroresHorarioParaAprobar(formulario).sabado);
+  assert.ok(erroresHorarioParaAprobar(formulario).domingo);
+  assert.ok(erroresHorarioParaAprobar(formulario).horarioFestivos);
+});
+
+test("una corrección administrativa requiere confirmación y conserva la referencia original", () => {
+  const original = { lunesViernes: "8 a 8", horariosReferenciaAdmin: { lunesViernes: "8 a 8" } };
+  const propuesta = marcarCorreccionHorarioAdmin(original, "lunesViernes", "8:00 a. m. a 8:00 p. m.");
+  assert.equal(original.lunesViernes, "8 a 8");
+  assert.equal(propuesta.lunesViernes, "8:00 a. m. a 8:00 p. m.");
+  assert.deepEqual(correccionesHorarioPendientesConfirmacion(propuesta), ["lunesViernes"]);
+  assert.match(advertenciasHorario(propuesta)[0].mensaje, /confirma/i);
+
+  const confirmada = confirmarCorreccionHorarioAdmin(propuesta, "lunesViernes", propuesta.lunesViernes);
+  assert.equal(confirmada.horariosOriginalesAdmin.lunesViernes, "8 a 8");
+  assert.deepEqual(correccionesHorarioPendientesConfirmacion(confirmada), []);
+  assert.deepEqual(advertenciasHorario(confirmada), []);
+
+  const persistida = combinarDatosCorregidosSolicitud({}, confirmada, ["lunesViernes", "horariosOriginalesAdmin"]);
+  assert.equal(persistida.lunesViernes, "8:00 a. m. a 8:00 p. m.");
+  assert.equal(persistida.horarios_originales_admin.lunesViernes, "8 a 8");
 });
 
 test("atención exclusivamente por WhatsApp no exige dirección ni horarios", () => {
