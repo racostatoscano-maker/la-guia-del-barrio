@@ -12,6 +12,7 @@ import { guardarContextoSolicitudes, leerBorradorSolicitud, leerContextoSolicitu
 import { esEspecialidadOtros } from "../data/categorias";
 import FotoNegocioField from "./FotoNegocioField";
 import { subirFotografiaNegocio } from "../data/fotografiasNegocio";
+import { eliminarFichaPorId, etiquetaEstadoNegocio, guardarEstadoPublicacion } from "../data/gestionNegocios";
 
 const formularioVacio = {
   nombreNegocio: "",
@@ -358,6 +359,8 @@ function prepararNegocio(item) {
       horarioFestivos: item.horario_festivos ?? item.horarioFestivos ?? "",
     },
     horariosCorreccionPendienteAdmin: {},
+    estado_publicacion: item.estado_publicacion ?? item.estadoPublicacion ?? "",
+    visible_publicamente: item.visible_publicamente !== false,
   };
 }
 function filaSupabaseANegocio(item) {
@@ -393,6 +396,8 @@ function filaSupabaseANegocio(item) {
     horario: horarioCompleto,
     festivos: item.festivos_data || item.festivos || "No atiende",
     horario_festivos: item.horario_festivos || "",
+    estado_publicacion: item.estado_publicacion,
+    visible_publicamente: item.visible_publicamente,
   });
 }
 
@@ -440,6 +445,8 @@ function construirDatosSupabase(item) {
     },
     festivos_data: festivosGuardados,
     foto_url: item.fotoUrl || "",
+    estado_publicacion: item.estado_publicacion || "aprobado",
+    visible_publicamente: false,
   };
 }
 
@@ -463,6 +470,8 @@ function Admin() {
   const [guardandoNegocio, setGuardandoNegocio] = useState(false);
   const [fotoProcesandoAdmin, setFotoProcesandoAdmin] = useState(false);
   const [mensajeGuardadoAdmin, setMensajeGuardadoAdmin] = useState(null);
+  const [migracionPublicacionLista, setMigracionPublicacionLista] = useState(null);
+  const [accionesFichaOcupadas, setAccionesFichaOcupadas] = useState(new Set());
   const catalogo = mapaCatalogo(catalogoItems);
 
   // Evita que dos consultas de sincronización se ejecuten al mismo tiempo.
@@ -562,6 +571,9 @@ function Admin() {
       cargandoRef.current = false;
       return false;
     }
+
+    const { error: esquemaError } = await supabase.from("negocios").select("visible_publicamente").limit(1);
+    setMigracionPublicacionLista(!esquemaError);
 
     setNegocios((data || []).map(filaSupabaseANegocio));
 
@@ -752,11 +764,12 @@ function Admin() {
     }
 
     const nombreMostrar = seleccionado.nombreNegocio || seleccionado.responsable || seleccionado.nombre;
-    const confirmar = window.confirm(`¿Quieres eliminar a "${nombreMostrar}" del directorio?`);
+    const confirmar = window.confirm(`¿Eliminar definitivamente la ficha de “${nombreMostrar}”? Esta acción no se puede deshacer. Las inscripciones vinculadas conservarán sus datos, pero perderán el vínculo con esta ficha.`);
     if (!confirmar) return;
 
-    const { error } = await supabase.from("negocios").delete().eq("id", seleccionado.id);
-    if (error) {
+    try {
+      await eliminarFichaPorId(supabase, seleccionado.id);
+    } catch (error) {
       console.error(error);
       alert("No se pudo eliminar el negocio de la nube.");
       return;
@@ -764,6 +777,25 @@ function Admin() {
 
     await cargarNegocios();
     alert(`"${nombreMostrar}" fue eliminado correctamente.`);
+  };
+
+  const cambiarEstadoPublicacion = async (seleccionado, accion) => {
+    const id = seleccionado?.id;
+    if (id === null || id === undefined) return alert("La ficha no tiene un ID válido.");
+    if (migracionPublicacionLista !== true) return alert("Para cambiar aprobación o visibilidad primero debe ejecutarse la migración local de control de publicación en Supabase.");
+    const nombre = seleccionado.nombreNegocio || seleccionado.responsable || seleccionado.nombre || "esta ficha";
+    if (accion === "retirar" && !window.confirm(`¿Retirar “${nombre}” del directorio público? La ficha se conservará y podrá reactivarse.`)) return;
+    if ((accion === "publicar" || accion === "reactivar") && !window.confirm(`¿Publicar “${nombre}” en el directorio público?`)) return;
+    setAccionesFichaOcupadas((actual) => new Set(actual).add(id));
+    try {
+      await guardarEstadoPublicacion(supabase, id, accion);
+      await cargarNegocios(false);
+    } catch (error) {
+      console.error("No se pudo cambiar la visibilidad de la ficha:", error);
+      alert(error.message || "No se pudo actualizar el estado de publicación.");
+    } finally {
+      setAccionesFichaOcupadas((actual) => { const siguiente = new Set(actual); siguiente.delete(id); return siguiente; });
+    }
   };
 
   const volverMenu = () => {
@@ -833,7 +865,7 @@ function Admin() {
         </div>
       )}
 
-      {verSolicitudes && <><button type="button" onClick={volverDelModuloSolicitudes}>← Volver al menú</button><SolicitudesAdmin catalogo={catalogo} onAprobada={() => cargarNegocios(false)} /></>}
+      {verSolicitudes && <><button type="button" onClick={volverDelModuloSolicitudes}>← Volver al menú</button><SolicitudesAdmin catalogo={catalogo} habilitarAprobacion={migracionPublicacionLista === true} onAprobada={() => cargarNegocios(false)} /></>}
 
       {pantalla === "catalogo" && !verSolicitudes && <><button type="button" onClick={volverMenu}>← Volver al menú</button><CatalogoAdmin categorias={catalogoItems} persistido={catalogoPersistido} onCatalogoChange={setCatalogoItems} onRecargar={recargarCatalogo} /></>}
 
@@ -846,6 +878,7 @@ function Admin() {
           </button>
           <input type="text" value={textoBuscar} onChange={(e) => setTextoBuscar(e.target.value)} placeholder="🔎 Buscar por nombre, servicio o barrio" />
           <p>{negociosFiltrados.length} negocio(s)</p>
+          {migracionPublicacionLista === false && <p className="aviso-horario-libre" role="status">La gestión de publicación requiere ejecutar en Supabase la migración <strong>20261130000100_control_publicacion_negocios.sql</strong>. La lista y edición siguen disponibles.</p>}
 
           {cargando ? (
             <p>Cargando negocios desde la nube...</p>
@@ -861,11 +894,17 @@ function Admin() {
                   <strong>{nombreMostrar}</strong>
                   {item.nombreNegocio && <p>👤 Responsable: {responsableMostrar}</p>}
                   <p>📂 {item.grupo}</p>
+                  <p><strong>Estado:</strong> <span className={`estado-ficha estado-${normalizar(item.estado_publicacion)}`}>{etiquetaEstadoNegocio(item)}</span></p>
                   <p>🔧 {Array.isArray(item.especialidades) ? item.especialidades.filter((e) => !esEspecialidadOtros(e)).join(", ") : item.especialidad}</p>
                   {item.otroEspecialidad && <p>✏️ Otro: {item.otroEspecialidad}</p>}
                   <p>📍 {item.barrio}</p>
                   <div className="admin-acciones">
                     <button type="button" onClick={() => editarNegocio(indiceReal)}>✏️ Editar</button>
+                    {item.visible_publicamente === false || normalizar(item.estado_publicacion) === "retirado" ? (
+                      <button type="button" disabled={accionesFichaOcupadas.has(item.id) || migracionPublicacionLista !== true} onClick={() => cambiarEstadoPublicacion(item, "reactivar")}>↗️ Reactivar y publicar</button>
+                    ) : normalizar(item.estado_publicacion) === "aprobado" ? (
+                      <button type="button" disabled={accionesFichaOcupadas.has(item.id) || migracionPublicacionLista !== true} onClick={() => cambiarEstadoPublicacion(item, "retirar")}>⏸️ Retirar del directorio</button>
+                    ) : null}
                     <button type="button" className="boton-eliminar" onClick={() => eliminarNegocio(indiceReal)}>🗑️ Eliminar</button>
                   </div>
                 </div>

@@ -654,6 +654,28 @@ textarea {
   margin-bottom: 10px;
 }
 
+.estado-ficha {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0.2rem 0.65rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+  background: #e8f2e8;
+  color: #285c36;
+}
+
+.estado-ficha.estado-retirado,
+.estado-ficha.estado-pendiente {
+  background: #fff2d8;
+  color: #805400;
+}
+
+.estado-ficha.estado-rechazado {
+  background: #fde8e8;
+  color: #8a2626;
+}
+
 .admin-negocio p {
   margin: 7px 0;
   color: #444;

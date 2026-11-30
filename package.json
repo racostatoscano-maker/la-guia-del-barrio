@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "test": "node --test src/data/inscripciones.test.js src/data/adminAuth.test.js src/data/catalogo.test.js src/data/solicitudDraft.test.js src/data/fotografias.test.js",
+    "test": "node --test src/data/inscripciones.test.js src/data/adminAuth.test.js src/data/catalogo.test.js src/data/gestionNegocios.test.js src/data/solicitudDraft.test.js src/data/fotografias.test.js",
     "preview": "vite preview"
   },
   "dependencies": {

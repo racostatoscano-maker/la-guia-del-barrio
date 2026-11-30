@@ -23,7 +23,7 @@ function superponerDatosPublicados(formActual, filaNegocio) {
   return combinado;
 }
 
-export default function SolicitudesAdmin({ onAprobada, catalogo = SUBCATEGORIAS }) {
+export default function SolicitudesAdmin({ onAprobada, catalogo = SUBCATEGORIAS, habilitarAprobacion = false }) {
   const [estadoVista, setEstadoVista] = useState("pendiente");
   const [solicitudes, setSolicitudes] = useState([]);
   const [seleccionada, setSeleccionada] = useState(null);
@@ -299,7 +299,7 @@ export default function SolicitudesAdmin({ onAprobada, catalogo = SUBCATEGORIAS 
         <HorarioAtencionForm value={formulario} onChange={cambiar} onHorarioChange={cambiarHorario} onConfirmarCorreccion={confirmarCorreccionHorario} errores={erroresFormulario} disabled={seleccionada.estado === "rechazado"} mostrarAdvertencias />
         {Object.keys(erroresFormulario).length > 0 && <div className={seleccionada.estado === "pendiente" ? "resumen-errores" : "resumen-avisos"} role="status"><strong>{seleccionada.estado === "pendiente" ? `${Object.keys(erroresFormulario).length} errores que bloquean la aprobación:` : `${Object.keys(erroresFormulario).length} avisos de revisión; la ficha ya está publicada:`}</strong><ul>{Object.values(erroresFormulario).map((texto) => <li key={texto}>{texto}</li>)}</ul></div>}
         {error && <p className="mensaje-inscripcion error" role="alert">{error}</p>}
-        {seleccionada.estado === "pendiente" && <div className="acciones-solicitud"><button type="button" disabled={ocupado || fotoProcesando} onClick={guardar}>Guardar correcciones</button>{mensajeGuardado === "Correcciones guardadas correctamente. La solicitud sigue pendiente." && <button type="button" disabled={ocupado || fotoProcesando} className="boton-cancelar" onClick={volverALista}>Volver a solicitudes pendientes</button>}<button type="button" disabled={ocupado || fotoProcesando || Object.keys(erroresFormulario).length > 0} onClick={aprobar}>Aprobar y publicar</button><button type="button" disabled={ocupado || fotoProcesando} className="boton-rechazar" onClick={rechazar}>Rechazar</button></div>}
+        {seleccionada.estado === "pendiente" && <>{!habilitarAprobacion && <p className="aviso-horario-libre" role="status">La aprobación separada de la publicación requiere ejecutar la migración de control de publicación en Supabase.</p>}<div className="acciones-solicitud"><button type="button" disabled={ocupado || fotoProcesando} onClick={guardar}>Guardar correcciones</button>{mensajeGuardado === "Correcciones guardadas correctamente. La solicitud sigue pendiente." && <button type="button" disabled={ocupado || fotoProcesando} className="boton-cancelar" onClick={volverALista}>Volver a solicitudes pendientes</button>}<button type="button" disabled={!habilitarAprobacion || ocupado || fotoProcesando || Object.keys(erroresFormulario).length > 0} onClick={aprobar}>Aprobar sin publicar</button><button type="button" disabled={ocupado || fotoProcesando} className="boton-rechazar" onClick={rechazar}>Rechazar</button></div></>}
         {mensajeGuardado && <p className="mensaje-inscripcion guardado-exito" role="status">{mensajeGuardado}</p>}
         {seleccionada.estado === "aprobado" && <div className="acciones-solicitud"><button type="button" disabled={ocupado || (camposModificados.size === 0 && !negocioVinculadoId)} onClick={guardar}>{ocupado ? "Guardando…" : "Guardar cambios en ficha aprobada"}</button></div>}
       </div>

@@ -21,7 +21,7 @@ export function contarNegociosPorEspecialidad(negocios = [], especialidades = []
   const conteos = new Map();
   const publicados = negocios.filter((negocio) => {
     const estado = negocio.estadoPublicacion ?? negocio.estado_publicacion;
-    return !estado || normalizarBusqueda(estado) === "aprobado";
+    return (!estado || normalizarBusqueda(estado) === "aprobado") && negocio.visiblePublicamente !== false && negocio.visible_publicamente !== false;
   });
 
   for (const especialidad of especialidades) {
@@ -84,7 +84,7 @@ export function buscarNegociosPublicados(negocios, consulta) {
   return (negocios || [])
     .map((negocio, ordenOriginal) => {
       const estado = negocio.estadoPublicacion ?? negocio.estado_publicacion;
-      if (estado && normalizarBusqueda(estado) !== "aprobado") return null;
+      if ((estado && normalizarBusqueda(estado) !== "aprobado") || negocio.visiblePublicamente === false || negocio.visible_publicamente === false) return null;
       const campos = textoIndexado(negocio);
       const coincidenciaDirecta = campos.some((campo) => campo.includes(texto));
       const coincidenciaRelacionada = !coincidenciaDirecta && relacionados.some((termino) => campos.some((campo) => campo.includes(termino)));

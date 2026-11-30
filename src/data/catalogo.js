@@ -1,4 +1,5 @@
 import { SUBCATEGORIAS, esEspecialidadOtros } from "./categorias.js";
+import { negocioPublicado } from "./gestionNegocios.js";
 
 const CLAVE_BORRADOR_CATALOGO = "talentosos:catalogo-admin:formulario:v1";
 
@@ -94,7 +95,7 @@ export function normalizarGrupoCatalogo(valor) {
 }
 
 export function filtrarCategoriasConNegocios(categorias = [], negocios = []) {
-  const gruposPublicados = new Set(negocios.map((negocio) => normalizarGrupoCatalogo(negocio.grupo)));
+  const gruposPublicados = new Set(negocios.filter(negocioPublicado).map((negocio) => normalizarGrupoCatalogo(negocio.grupo)));
   return categorias.filter((categoria) => gruposPublicados.has(normalizarGrupoCatalogo(categoria.nombre)));
 }
 
