@@ -5,6 +5,11 @@ import { buscarNegociosPublicados, contarNegociosPorEspecialidad, normalizarBusq
 import { validarFormularioNegocio } from "./inscripciones.js";
 import { opcionesEspecialidad } from "./categorias.js";
 
+test("el respaldo local del catálogo conserva las 18 categorías y 213 especialidades aprobadas", () => {
+  assert.equal(CATALOGO_BASE.length, 18);
+  assert.equal(CATALOGO_BASE.reduce((total, categoria) => total + categoria.especialidades.length, 0), 213);
+});
+
 test("extiende el catálogo para todas las pantallas sin reemplazar opciones existentes", () => {
   const categorias = [
     ...CATALOGO_BASE,
@@ -56,6 +61,7 @@ test("la portada solo muestra categorías con negocios aprobados y mantiene el c
   ];
   const visibles = filtrarCategoriasConNegocios(categorias, [{ grupo: "tecnologia y reparaciones" }]);
   assert.deepEqual(visibles.map(({ id }) => id), [2]);
+  assert.deepEqual(filtrarCategoriasConNegocios(categorias, []), []);
   assert.equal(categorias.length, 3);
 });
 

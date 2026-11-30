@@ -162,7 +162,7 @@ function App() {
                 Categorías
               </h2>
 
-              {cargandoCatalogo ? <p className="estado-catalogo">Cargando categorías…</p> : errorCatalogo ? <p className="estado-catalogo" role="status">{errorCatalogo}</p> : categorias.length === 0 ? <p className="estado-catalogo">Aún no hay categorías disponibles.</p> : (
+              {cargandoCatalogo ? <p className="estado-catalogo">Cargando categorías…</p> : errorCatalogo ? <p className="estado-catalogo" role="status">{errorCatalogo}</p> : categorias.length === 0 ? <p className="estado-catalogo">Aún no hay negocios aprobados para mostrar. Las categorías aparecerán aquí cuando se publique la primera ficha.</p> : (
                 <div className="grupos">
                   {categorias.map((categoria) => (
                     <button
