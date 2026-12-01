@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useReducer } from "react";
 import { supabase } from "../supabase";
 import SolicitudesAdmin from "./SolicitudesAdmin";
 import { estadoInicialAdminAuth, reducirAdminAuth } from "../data/adminAuth";
-import { confirmarCorreccionHorarioAdmin, correccionesHorarioPendientesConfirmacion, erroresHorarioParaAprobar, esHorarioNoAtiende, formatearHorarioVisible, marcarCorreccionHorarioAdmin, normalizarTextoHorario, requiereDireccionLocal } from "../data/inscripciones";
+import { confirmarCorreccionHorarioAdmin, correccionesHorarioPendientesConfirmacion, erroresHorarioParaAprobar, esHorarioNoAtiende, formatearHorarioVisible, marcarCorreccionHorarioAdmin, normalizarTextoHorario, requiereDireccionLocal, validarFormularioNegocio } from "../data/inscripciones";
 import SelectorEspecialidades from "./SelectorEspecialidades";
 import { construirPatchEdicionNegocio, especialidadesDesdeNegocio, resolverTelefonoParaGuardar, telefonoDesdeNegocio, telefonoTieneFormatoValido } from "../data/edicionNegocio";
 import CatalogoAdmin from "./CatalogoAdmin";
@@ -667,6 +667,10 @@ function Admin() {
 
   const guardarNegocio = async (e) => {
     e.preventDefault();
+    if (editando === null && migracionPublicacionLista !== true) {
+      setMensajeGuardadoAdmin({ tipo: "error", texto: "Para crear fichas aprobadas pero aún no públicas, primero debe aplicarse la migración de control de publicación en Supabase." });
+      return;
+    }
     if (guardandoNegocioRef.current) return;
     guardandoNegocioRef.current = true;
     setGuardandoNegocio(true);
@@ -764,18 +768,22 @@ function Admin() {
     }
 
     const nombreMostrar = seleccionado.nombreNegocio || seleccionado.responsable || seleccionado.nombre;
-    const confirmar = window.confirm(`¿Eliminar definitivamente la ficha de “${nombreMostrar}”? Esta acción no se puede deshacer. Las inscripciones vinculadas conservarán sus datos, pero perderán el vínculo con esta ficha.`);
+    const confirmar = window.confirm(`¿Eliminar definitivamente la ficha de “${nombreMostrar}”? Esta acción borrará también las inscripciones vinculadas a esta ficha y no se puede deshacer. No afectará inscripciones de otros negocios.`);
     if (!confirmar) return;
 
     try {
-      await eliminarFichaPorId(supabase, seleccionado.id);
+      const resultado = await eliminarFichaPorId(supabase, seleccionado.id, seleccionado.foto);
+      await cargarNegocios();
+      if (resultado.errorFotografia) {
+        alert(`La ficha “${nombreMostrar}” y sus inscripciones vinculadas fueron eliminadas, pero no se pudo retirar la fotografía almacenada. Revisa el almacenamiento del bucket ${"talentosos-negocios-aprobados"}.`);
+        return;
+      }
     } catch (error) {
       console.error(error);
       alert("No se pudo eliminar el negocio de la nube.");
       return;
     }
 
-    await cargarNegocios();
     alert(`"${nombreMostrar}" fue eliminado correctamente.`);
   };
 
@@ -784,6 +792,17 @@ function Admin() {
     if (id === null || id === undefined) return alert("La ficha no tiene un ID válido.");
     if (migracionPublicacionLista !== true) return alert("Para cambiar aprobación o visibilidad primero debe ejecutarse la migración local de control de publicación en Supabase.");
     const nombre = seleccionado.nombreNegocio || seleccionado.responsable || seleccionado.nombre || "esta ficha";
+    if (accion === "aprobar") {
+      const formularioRevision = prepararNegocio(seleccionado);
+      const erroresCampos = validarFormularioNegocio(formularioRevision, catalogo);
+      const erroresHorario = erroresHorarioParaAprobar(formularioRevision);
+      const pendientes = correccionesHorarioPendientesConfirmacion(formularioRevision);
+      if (Object.keys(erroresCampos).length || Object.keys(erroresHorario).length || pendientes.length) {
+        const detalle = [...Object.values(erroresCampos), ...Object.values(erroresHorario), ...(pendientes.length ? ["Confirma todas las correcciones de horario antes de aprobar."] : [])];
+        return alert(`No se puede aprobar “${nombre}” todavía:\n\n${detalle.join("\n")}`);
+      }
+      if (!window.confirm(`¿Aprobar “${nombre}” sin publicarlo? Después podrás publicarlo por separado.`)) return;
+    }
     if (accion === "retirar" && !window.confirm(`¿Retirar “${nombre}” del directorio público? La ficha se conservará y podrá reactivarse.`)) return;
     if ((accion === "publicar" || accion === "reactivar") && !window.confirm(`¿Publicar “${nombre}” en el directorio público?`)) return;
     setAccionesFichaOcupadas((actual) => new Set(actual).add(id));
@@ -900,14 +919,16 @@ function Admin() {
                   <p>📍 {item.barrio}</p>
                   <div className="admin-acciones">
                     <button type="button" onClick={() => editarNegocio(indiceReal)}>✏️ Editar</button>
-                    {normalizar(item.estado_publicacion) === "retirado" ? (
+                    {normalizar(item.estado_publicacion) === "pendiente" ? (
+                      <button type="button" disabled={accionesFichaOcupadas.has(item.id) || migracionPublicacionLista !== true} onClick={() => cambiarEstadoPublicacion(item, "aprobar")}>✅ Aprobar sin publicar</button>
+                    ) : normalizar(item.estado_publicacion) === "retirado" ? (
                       <button type="button" disabled={accionesFichaOcupadas.has(item.id) || migracionPublicacionLista !== true} onClick={() => cambiarEstadoPublicacion(item, "reactivar")}>↗️ Reactivar y publicar</button>
                     ) : normalizar(item.estado_publicacion) === "aprobado" && item.visible_publicamente === false ? (
                       <button type="button" disabled={accionesFichaOcupadas.has(item.id) || migracionPublicacionLista !== true} onClick={() => cambiarEstadoPublicacion(item, "publicar")}>🌐 Publicar ficha</button>
                     ) : normalizar(item.estado_publicacion) === "aprobado" ? (
                       <button type="button" disabled={accionesFichaOcupadas.has(item.id) || migracionPublicacionLista !== true} onClick={() => cambiarEstadoPublicacion(item, "retirar")}>⏸️ Retirar del directorio</button>
                     ) : null}
-                    <button type="button" className="boton-eliminar" onClick={() => eliminarNegocio(indiceReal)}>🗑️ Eliminar</button>
+                    <button type="button" className="boton-eliminar" disabled={migracionPublicacionLista !== true} title={migracionPublicacionLista !== true ? "Requiere la migración de control de publicación" : ""} onClick={() => eliminarNegocio(indiceReal)}>🗑️ Eliminar</button>
                   </div>
                 </div>
               );

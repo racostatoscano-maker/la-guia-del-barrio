@@ -1,13 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { buscarNegociosPublicados, contarNegociosPorEspecialidad } from "./busquedaPublica.js";
 import { filtrarCategoriasConNegocios } from "./catalogo.js";
-import { cambioPublicacion, eliminarFichaPorId, etiquetaEstadoNegocio, guardarEstadoPublicacion, negocioPublicado } from "./gestionNegocios.js";
+import { cambioPublicacion, crearFichaPendienteDesdeInscripcion, eliminarFichaPorId, etiquetaEstadoNegocio, guardarEstadoPublicacion, negocioPublicado } from "./gestionNegocios.js";
 
 function supabaseSimulado() {
   const llamadas = [];
   return {
     llamadas,
+    supabaseUrl: "https://test.supabase.co",
+    async rpc(nombre, parametros) {
+      llamadas.push({ operacion: "rpc", nombre, parametros });
+      if (nombre === "admin_crear_ficha_desde_inscripcion_aprobada") return { data: { id: 71, estado_publicacion: "pendiente", visible_publicamente: false }, error: null };
+      if (nombre === "admin_eliminar_negocio") return { data: { negocio_id: String(parametros.p_negocio_id), inscripciones_vinculadas_eliminadas: 1 }, error: null };
+      return { data: null, error: null };
+    },
+    storage: { from(bucket) { return { remove: async (paths) => { llamadas.push({ operacion: "remove-foto", bucket, paths }); return { error: null }; } }; } },
     from(tabla) {
       return {
         update(payload) {
@@ -62,9 +71,36 @@ test("las acciones de retiro, publicación y reactivación actualizan solo el ID
   ]);
 });
 
-test("eliminación definitiva usa confirmación de UI y borra únicamente la ficha por ID", async () => {
+test("la conversión de una inscripción aprobada crea una ficha pendiente privada por su ID", async () => {
   const db = supabaseSimulado();
-  await eliminarFichaPorId(db, "negocio-55");
-  assert.deepEqual(db.llamadas, [{ operacion: "delete", tabla: "negocios", filtro: ["id", "negocio-55"] }]);
+  const ficha = await crearFichaPendienteDesdeInscripcion(db, "solicitud-euforia", { responsable: "dato existente", grupo: "MODA, ROPA Y CALZADO" });
+  assert.deepEqual(ficha, { id: 71, estado_publicacion: "pendiente", visible_publicamente: false });
+  assert.deepEqual(db.llamadas[0], { operacion: "rpc", nombre: "admin_crear_ficha_desde_inscripcion_aprobada", parametros: { p_inscripcion_id: "solicitud-euforia", p_datos_negocio: { responsable: "dato existente", grupo: "MODA, ROPA Y CALZADO" } } });
+  await assert.rejects(crearFichaPendienteDesdeInscripcion(db, "", {}), /identificador válido/);
+});
+
+test("eliminación definitiva usa RPC administrativa, limpia solicitudes vinculadas y quita la foto del bucket", async () => {
+  const db = supabaseSimulado();
+  const result = await eliminarFichaPorId(db, "negocio-55", "https://test.supabase.co/storage/v1/object/public/talentosos-negocios-aprobados/aprobados/55.webp");
+  assert.deepEqual(result.data, { negocio_id: "negocio-55", inscripciones_vinculadas_eliminadas: 1 });
+  assert.deepEqual(db.llamadas, [
+    { operacion: "rpc", nombre: "admin_eliminar_negocio", parametros: { p_negocio_id: "negocio-55" } },
+    { operacion: "remove-foto", bucket: "talentosos-negocios-aprobados", paths: ["aprobados/55.webp"] },
+  ]);
   await assert.rejects(eliminarFichaPorId(db, ""), /identificador válido/);
+});
+
+test("la migración de publicación es transaccional, conserva datos y bloquea dependencias inesperadas", async () => {
+  const sql = await readFile(new URL("../../supabase/migrations/20261130000100_control_publicacion_negocios.sql", import.meta.url), "utf8");
+  assert.ok(sql.indexOf("begin;") >= 0 && sql.indexOf("begin;") < sql.indexOf("do $$"));
+  assert.match(sql.trimEnd(), /commit;$/i);
+  assert.doesNotMatch(sql, /create\s+table/i);
+  assert.doesNotMatch(sql, /on\s+delete\s+cascade/i);
+  assert.match(sql, /visible_publicamente\s+boolean\s+not\s+null\s+default\s+true/i);
+  assert.match(sql, /negocios_publicos_aprobados[\s\S]*?visible_publicamente\s*=\s*true/i);
+  assert.match(sql, /admin_crear_ficha_desde_inscripcion_aprobada/i);
+  assert.match(sql, /admin_eliminar_negocio/i);
+  const eliminar = sql.slice(sql.indexOf("create or replace function public.admin_eliminar_negocio"));
+  assert.ok(eliminar.indexOf("delete from public.inscripciones") < eliminar.indexOf("delete from public.negocios"));
+  assert.match(sql, /otra tabla relacionada con public\.negocios/i);
 });

@@ -7,6 +7,7 @@ import HorarioAtencionForm from "./HorarioAtencionForm";
 import FotoNegocioField from "./FotoNegocioField";
 import { combinarFormularioConFichaPublicada, construirPatchEdicionNegocio, resolverTelefonoParaGuardar, telefonoDesdeNegocio } from "../data/edicionNegocio";
 import { guardarBorradorSolicitud, guardarContextoSolicitudes, limpiarBorradorSolicitud, leerBorradorSolicitud } from "../data/solicitudDraft";
+import { crearFichaPendienteDesdeInscripcion } from "../data/gestionNegocios";
 
 function archivoDesdeDataUrl(dataUrl) {
   const [meta, contenido] = dataUrl.split(",");
@@ -258,6 +259,33 @@ export default function SolicitudesAdmin({ onAprobada, catalogo = SUBCATEGORIAS,
     finally { setOcupado(false); }
   };
 
+  const crearFichaPendiente = async () => {
+    if (!seleccionada || seleccionada.estado !== "aprobado") return;
+    const idVinculado = seleccionada.negocio_id ?? seleccionada.datos?.negocioId ?? seleccionada.datos?.negocio_id;
+    if (idVinculado) return;
+    const nombre = formulario.nombreNegocio || formulario.actividadPersonalizada || formulario.responsable || "esta inscripción";
+    if (!window.confirm(`Crear una ficha pendiente para “${nombre}” usando los datos ya guardados. La inscripción original no se modificará y la ficha no se publicará.`)) return;
+
+    setOcupado(true); setError(""); setMensajeGuardado("");
+    try {
+      const datos = datosNegocioDesdeFormulario(formulario, /^https?:\/\//i.test(formulario.foto || "") ? formulario.foto : "");
+      // Copia las cadenas personales exactamente como están guardadas en la solicitud.
+      datos.nombre_negocio = formulario.nombreNegocio ?? "";
+      datos.responsable = formulario.responsable ?? "";
+      datos.telefono = formulario.telefono ?? "";
+      datos.direccion = formulario.direccion ?? "";
+      datos.barrio = formulario.barrio ?? "";
+      datos.descripcion = formulario.descripcion ?? "";
+      const ficha = await crearFichaPendienteDesdeInscripcion(supabase, seleccionada.id, datos);
+      setSeleccionada((actual) => ({ ...actual, negocio_id: ficha.id }));
+      setMensajeGuardado("Se creó la ficha vinculada en estado pendiente. La solicitud original permanece intacta y no se publicó.");
+      await cargar();
+      await onAprobada?.();
+    } catch (crearError) {
+      setError(crearError.message || "No se pudo crear la ficha pendiente.");
+    } finally { setOcupado(false); }
+  };
+
   const campo = (label, name, { multiline = false, options = null, required = false } = {}) => (
     <label className={`campo-inscripcion ${erroresFormulario[name] ? "con-error" : ""}`} key={name}>
       <span>{label}{required ? " *" : ""}</span>
@@ -276,7 +304,7 @@ export default function SolicitudesAdmin({ onAprobada, catalogo = SUBCATEGORIAS,
       {avisoBorrador && <p className="aviso-horario-libre" role="status">{avisoBorrador}</p>}
       {seleccionada.estado === "aprobado" && (() => {
         const idGuardado = seleccionada.negocio_id ?? seleccionada.datos?.negocioId ?? seleccionada.datos?.negocio_id ?? "";
-        return idGuardado ? <p className="vinculo-negocio">Ficha publicada vinculada por ID: <strong>{idGuardado}</strong></p> : <label className="campo-inscripcion"><span>Vincula esta solicitud con su ficha publicada por ID *</span><select value={negocioVinculadoId} onChange={(event) => seleccionarNegocioPublicado(event.target.value)}><option value="">Selecciona el negocio correcto</option>{negociosDisponibles.map((item) => <option key={item.id} value={item.id}>ID {item.id} · {item.nombre_negocio || item.responsable || "Sin nombre"} · {item.telefono || "Sin teléfono"}</option>)}</select><small>Elige el identificador de la ficha; no se vincula por una coincidencia automática de nombre o teléfono.</small></label>;
+        return idGuardado ? <p className="vinculo-negocio">Ficha vinculada por ID: <strong>{idGuardado}</strong></p> : <><label className="campo-inscripcion"><span>Vincula esta solicitud con su ficha publicada por ID *</span><select value={negocioVinculadoId} onChange={(event) => seleccionarNegocioPublicado(event.target.value)}><option value="">Selecciona el negocio correcto</option>{negociosDisponibles.map((item) => <option key={item.id} value={item.id}>ID {item.id} · {item.nombre_negocio || item.responsable || "Sin nombre"} · {item.telefono || "Sin teléfono"}</option>)}</select><small>Elige el identificador de la ficha; no se vincula por una coincidencia automática de nombre o teléfono.</small></label><div className="acciones-solicitud"><button type="button" disabled={!habilitarAprobacion || ocupado || fotoProcesando} onClick={crearFichaPendiente}>Crear ficha pendiente con estos datos</button></div><small>Esto conserva intacta la solicitud aprobada; crea una ficha privada que deberás revisar y aprobar antes de publicarla.</small></>;
       })()}
       {seleccionada.estado !== "pendiente" && formulario.foto && <img className="vista-previa-inscripcion" src={formulario.foto} alt="Foto enviada con la inscripción" />}
       <div className="form-inscripcion">
