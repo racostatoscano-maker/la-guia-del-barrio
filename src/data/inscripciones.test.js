@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analizarHorario, CATEGORIA_PERSONALIZADA, advertenciasHorario, combinarDatosCorregidosSolicitud, confirmarCorreccionHorarioAdmin, convertirRangosHorario, correccionesHorarioPendientesConfirmacion, datosNegocioDesdeFormulario, erroresHorarioParaAprobar, formatearHorarioVisible, horarioEsAmbiguo, marcarCorreccionHorarioAdmin, normalizarTextoHorario, validarFormularioNegocio } from "./inscripciones.js";
+import { analizarHorario, CATEGORIA_PERSONALIZADA, advertenciasHorario, combinarDatosCorregidosSolicitud, confirmarCorreccionHorarioAdmin, convertirRangosHorario, correccionesHorarioPendientesConfirmacion, datosNegocioDesdeFormulario, erroresHorarioParaAprobar, formatearHorarioVisible, horarioEsAmbiguo, marcarCorreccionHorarioAdmin, MODALIDADES_HORARIO, normalizarTextoHorario, textoModalidadHorario, validarFormularioNegocio } from "./inscripciones.js";
 import { CATEGORIAS_NEGOCIO, esEspecialidadOtros, normalizarEspecialidades, opcionesEspecialidad, opcionesEspecialidadConGuardadas, SUBCATEGORIAS } from "./categorias.js";
 import { formularioDesdeSolicitud } from "./inscripciones.js";
 import { buscarNegocioDeInscripcion, combinarFormularioConFichaPublicada, construirPatchEdicionNegocio, especialidadesDesdeNegocio, resolverTelefonoParaGuardar, telefonoDesdeNegocio, telefonoTieneFormatoValido } from "./edicionNegocio.js";
@@ -231,6 +231,66 @@ test("administración revisa lunes a viernes, sábado, domingo y festivos sin el
   assert.ok(erroresHorarioParaAprobar(formulario).sabado);
   assert.ok(erroresHorarioParaAprobar(formulario).domingo);
   assert.ok(erroresHorarioParaAprobar(formulario).horarioFestivos);
+});
+
+test("los formatos habituales solicitados se interpretan sin bloquear horarios válidos", () => {
+  const casos = [
+    ["8 - 12 y 2 - 6 pm", [["08:00", "12:00"], ["14:00", "18:00"]], "sugerencia"],
+    ["8 a 12 y 2 a 6 pm", [["08:00", "12:00"], ["14:00", "18:00"]], "sugerencia"],
+    ["9 a 1 pm", [["09:00", "13:00"]], "sugerencia"],
+    ["8:00 a. m. a 12:00 p. m. y 2:00 p. m. a 6:00 p. m.", [["08:00", "12:00"], ["14:00", "18:00"]], "correcto"],
+    ["8-12", [["08:00", "12:00"]], "sugerencia"],
+    ["De 9 a 12", [["09:00", "12:00"]], "sugerencia"],
+  ];
+  for (const [texto, rangos, tipo] of casos) {
+    assert.deepEqual(convertirRangosHorario(texto), rangos, texto);
+    const analisis = analizarHorario(texto);
+    assert.equal(analisis.tipo, tipo, texto);
+    if (tipo === "sugerencia") assert.match(analisis.sugerencias[0].etiqueta, /a\. m\.|p\. m\./, texto);
+    const formulario = { lunesViernes: texto, descansaSemana: "No descansa", atiendeSabado: "Atiende", sabado: texto, atiendeDomingo: "Atiende", domingo: texto, festivos: "Atiende", horarioFestivos: texto };
+    assert.deepEqual(erroresHorarioParaAprobar(formulario), {}, `no debe bloquear ${texto} en ninguno de los cuatro períodos`);
+    assert.deepEqual(advertenciasHorario(formulario).map((aviso) => aviso.campo), tipo === "sugerencia" ? ["lunesViernes", "sabado", "domingo", "horarioFestivos"] : [], texto);
+  }
+});
+
+test("una corrección de horario existente requiere confirmación, pero editar un horario válido no", () => {
+  const originalAmbiguo = { lunesViernes: "8 a 8", horariosReferenciaAdmin: { lunesViernes: "8 a 8" } };
+  const corregido = marcarCorreccionHorarioAdmin(originalAmbiguo, "lunesViernes", "8:00 a. m. a 8:00 p. m.");
+  assert.deepEqual(correccionesHorarioPendientesConfirmacion(corregido), ["lunesViernes"]);
+  assert.deepEqual(erroresHorarioParaAprobar(corregido), {});
+  assert.equal(originalAmbiguo.lunesViernes, "8 a 8");
+  assert.deepEqual(correccionesHorarioPendientesConfirmacion(confirmarCorreccionHorarioAdmin(corregido, "lunesViernes", corregido.lunesViernes)), []);
+
+  const originalValido = { lunesViernes: "8:00 a. m. a 5:00 p. m.", horariosReferenciaAdmin: { lunesViernes: "8:00 a. m. a 5:00 p. m." } };
+  const edicionNormal = marcarCorreccionHorarioAdmin(originalValido, "lunesViernes", "9:00 a. m. a 6:00 p. m.");
+  assert.deepEqual(correccionesHorarioPendientesConfirmacion(edicionNormal), []);
+  assert.deepEqual(erroresHorarioParaAprobar(edicionNormal), {});
+});
+
+test("modalidades administrativas flexibles omiten horarios y se guardan sin borrar los originales", () => {
+  assert.deepEqual(MODALIDADES_HORARIO, ["Horario fijo", "Atención con cita previa", "Horario flexible"]);
+  const base = {
+    responsable: "Ana", descripcion: "Servicio", barrio: "El Rocío", grupo: "ALIMENTOS Y BEBIDAS",
+    especialidades: ["Panadería y pastelería"], telefono: "3001234567", tipoAtencion: "Domicilio",
+    lunesViernes: "", atiendeSabado: "No atiende", sabado: "", atiendeDomingo: "No atiende", domingo: "", festivos: "No atiende", horarioFestivos: "",
+  };
+  assert.ok(validarFormularioNegocio({ ...base, modalidadHorario: "Horario fijo" }).lunesViernes);
+  for (const modalidad of ["Atención con cita previa", "Horario flexible"]) {
+    const formulario = { ...base, modalidadHorario: modalidad, horario: { lunes: [["08:00", "12:00"]], sabado: [["09:00", "13:00"]] } };
+    assert.deepEqual(validarFormularioNegocio(formulario), {}, modalidad);
+    assert.deepEqual(erroresHorarioParaAprobar({ ...formulario, lunesViernes: "8 a 8" }), {}, modalidad);
+    assert.deepEqual(advertenciasHorario({ ...formulario, lunesViernes: "8 a 8" }), [], modalidad);
+    assert.equal(textoModalidadHorario(modalidad), modalidad === "Atención con cita previa" ? "Atención con cita previa. Consulta disponibilidad" : "Horario flexible. Consulta disponibilidad");
+    const payload = datosNegocioDesdeFormulario(formulario);
+    assert.equal(payload.horario.modalidad_atencion, modalidad);
+    const reabierto = formularioDesdeSolicitud({ modalidadHorario: modalidad, horario: payload.horario });
+    assert.equal(reabierto.modalidadHorario, modalidad);
+    const scheduleOriginal = { lunes: [["07:00", "11:00"]], sabado: [["08:00", "12:00"]], dias_descanso: ["domingo"], notas_anteriores: "conservar" };
+    const patch = construirPatchEdicionNegocio(payload, new Set(["modalidadHorario"]), scheduleOriginal);
+    assert.deepEqual(patch.horario, { ...scheduleOriginal, modalidad_atencion: modalidad }, "cambiar la modalidad conserva los horarios guardados");
+  }
+  const alVolverAFijo = { ...base, modalidadHorario: "Horario fijo" };
+  assert.ok(validarFormularioNegocio(alVolverAFijo).lunesViernes, "al volver a horario fijo se exige el horario de días laborables");
 });
 
 test("una corrección administrativa requiere confirmación y conserva la referencia original", () => {

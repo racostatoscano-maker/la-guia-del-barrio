@@ -6,6 +6,24 @@ export const CATEGORIA_PERSONALIZADA = "No encuentro mi categoría";
 export function atencionSoloWhatsApp(tipoAtencion) {
   return tipoAtencion === "Solo WhatsApp";
 }
+
+export const MODALIDADES_HORARIO = ["Horario fijo", "Atención con cita previa", "Horario flexible"];
+
+export function modalidadHorario(formulario = {}) {
+  return MODALIDADES_HORARIO.includes(formulario.modalidadHorario)
+    ? formulario.modalidadHorario
+    : "Horario fijo";
+}
+
+export function textoModalidadHorario(modalidad) {
+  if (modalidad === "Atención con cita previa") return "Atención con cita previa. Consulta disponibilidad";
+  if (modalidad === "Horario flexible") return "Horario flexible. Consulta disponibilidad";
+  return "";
+}
+
+function horarioFijo(formulario = {}) {
+  return modalidadHorario(formulario) === "Horario fijo";
+}
 export function requiereDireccionLocal(tipoAtencion) {
   return /\blocal\b/i.test(String(tipoAtencion || ""));
 }
@@ -230,11 +248,18 @@ export function analizarHorario(texto) {
     && Number(partesSinPeriodo[2]) <= Number(partesSinPeriodo[1]);
   if (ambiguo) return { tipo: "ambiguo", sugerencias: alternativasRangoAmbiguo(valor, rangos?.[0]) };
   if (rangos) {
-    const textoPeriodo = normalizarHorarioVerbal(valor);
-    const tienePeriodoExplicito = /\d{1,2}\s*(?:am|pm|a\.?\s*m\.?|p\.?\s*m\.?)/i.test(textoPeriodo);
     const horasTexto = segmentos.flatMap((segmento) => [...segmento.matchAll(/\b(\d{1,2})(?::\d{2})?\b/g)].map(([, hora]) => Number(hora)));
     const soloHorasDoce = horasTexto.length > 0 && horasTexto.every((hora) => hora <= 12);
-    if (!tienePeriodoExplicito && soloHorasDoce) return { tipo: "sugerencia", sugerencias: sugerenciaProbableRango(rangos) };
+    const tieneHoraSinPeriodo = segmentos.some((segmento) => {
+      let partes = segmento.match(/^(.+?)\s*(?:-|–|—)\s*(.+)$/i);
+      if (!partes) partes = segmento.match(/^(.+?)\s+a\s+(.+)$/i);
+      if (!partes) return false;
+      return partes.slice(1).some((parte) => {
+        const hora = parsearHora(parte);
+        return Boolean(hora && !hora.periodo && hora.hora <= 12);
+      });
+    });
+    if (soloHorasDoce && tieneHoraSinPeriodo) return { tipo: "sugerencia", sugerencias: sugerenciaProbableRango(rangos) };
     return { tipo: "correcto", sugerencias: [] };
   }
   const sugerenciasNocturnas = sugerenciaRangoNocturno(valor);
@@ -263,7 +288,7 @@ export function normalizarTextoHorario(texto) {
 }
 
 export function advertenciasHorario(formulario = {}) {
-  if (atencionSoloWhatsApp(formulario.tipoAtencion)) return [];
+  if (atencionSoloWhatsApp(formulario.tipoAtencion) || !horarioFijo(formulario)) return [];
   const campos = [];
   const diasDescanso = normalizarEspecialidades(formulario.diasDescanso);
   const trabajaEntreSemana = formulario.descansaSemana !== "Descansa determinados días" || diasDescanso.length < 5;
@@ -300,6 +325,7 @@ export function advertenciasHorario(formulario = {}) {
 }
 
 export function erroresHorarioParaAprobar(formulario = {}) {
+  if (!horarioFijo(formulario)) return {};
   return Object.fromEntries(advertenciasHorario(formulario).filter((aviso) => ["ambiguo", "no_interpretable"].includes(aviso.tipo)).map((aviso) => [
     aviso.campo,
     aviso.tipo === "ambiguo"
@@ -311,11 +337,14 @@ export function erroresHorarioParaAprobar(formulario = {}) {
 export function marcarCorreccionHorarioAdmin(formulario = {}, campo, texto) {
   const referencias = { ...(formulario.horariosReferenciaAdmin || {}) };
   if (!Object.hasOwn(referencias, campo)) referencias[campo] = String(formulario[campo] || "");
+  const original = referencias[campo];
+  const originalRequiereRevision = analizarHorario(original).tipo !== "correcto";
+  const cambioRequiereConfirmacion = originalRequiereRevision && String(texto ?? "") !== original;
   return {
     ...formulario,
     [campo]: texto,
     horariosReferenciaAdmin: referencias,
-    horariosCorreccionPendienteAdmin: { ...(formulario.horariosCorreccionPendienteAdmin || {}), [campo]: true },
+    horariosCorreccionPendienteAdmin: { ...(formulario.horariosCorreccionPendienteAdmin || {}), [campo]: cambioRequiereConfirmacion },
   };
 }
 
@@ -333,6 +362,7 @@ export function confirmarCorreccionHorarioAdmin(formulario = {}, campo, texto) {
 }
 
 export function correccionesHorarioPendientesConfirmacion(formulario = {}) {
+  if (!horarioFijo(formulario)) return [];
   return Object.entries(formulario.horariosCorreccionPendienteAdmin || {})
     .filter(([, pendiente]) => pendiente === true)
     .map(([campo]) => campo);
@@ -380,7 +410,7 @@ export function validarFormularioNegocio(formulario = {}, catalogo = SUBCATEGORI
     errores.direccion = "La dirección es obligatoria para atención en local.";
   }
 
-  if (!atencionSoloWhatsApp(formulario.tipoAtencion)) {
+  if (!atencionSoloWhatsApp(formulario.tipoAtencion) && horarioFijo(formulario)) {
   const diasDescanso = normalizarEspecialidades(formulario.diasDescanso);
   const descansa = formulario.descansaSemana || "No descansa";
   if (!["No descansa", "Descansa determinados días"].includes(descansa)) {
@@ -461,6 +491,7 @@ export function datosNegocioDesdeFormulario(formulario, fotoUrl = "") {
       sabado,
       domingo,
       dias_descanso: diasDescanso,
+      modalidad_atencion: modalidadHorario(formulario),
     },
     festivos_data: festivos,
     foto_url: fotoUrl || "",
@@ -513,6 +544,7 @@ export function formularioDesdeSolicitud(datos = {}) {
     tipoAtencion: datos.tipoAtencion || datos.tipo_atencion || "Domicilio",
     direccion: datos.direccion || "",
     telefono: telefonoDesdeNegocio(datos),
+    modalidadHorario: datos.modalidadHorario || datos.modalidad_horario || horario.modalidad_atencion || "Horario fijo",
     lunesViernes: esHorarioNoAtiende(horarioEntreSemana) ? "" : horarioEntreSemana,
     descansaSemana: datos.descansaSemana || (descansosInferidos.length ? "Descansa determinados días" : "No descansa"),
     diasDescanso: descansosInferidos,

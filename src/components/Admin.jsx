@@ -24,6 +24,7 @@ const formularioVacio = {
   descripcion: "",
   barrio: "",
   tipoAtencion: "Domicilio",
+  modalidadHorario: "Horario fijo",
   direccion: "",
   telefono: "",
   lunesViernes: "",
@@ -317,6 +318,8 @@ function prepararNegocio(item) {
 
     tipoAtencion,
 
+    modalidadHorario: horario.modalidad_atencion || item.modalidad_horario || "Horario fijo",
+
     direccion,
 
     telefono,
@@ -442,6 +445,7 @@ function construirDatosSupabase(item) {
       domingo: horarioDomingo,
       dias_descanso: diasDescanso,
       horarios_originales_admin: item.horariosOriginalesAdmin || {},
+      modalidad_atencion: item.modalidadHorario || "Horario fijo",
     },
     festivos_data: festivosGuardados,
     foto_url: item.fotoUrl || "",
@@ -677,11 +681,17 @@ function Admin() {
     setMensajeGuardadoAdmin(null);
     try {
       const camposHorario = ["lunesViernes", "sabado", "domingo", "horarioFestivos"];
-      const horariosEditados = camposHorario.filter((campo) => camposModificados.has(campo));
+      const alVolverAHorarioFijo = camposModificados.has("modalidadHorario") && negocio.modalidadHorario === "Horario fijo";
+      const horariosEditados = alVolverAHorarioFijo ? camposHorario : camposHorario.filter((campo) => camposModificados.has(campo));
       const correccionesPendientes = correccionesHorarioPendientesConfirmacion(negocio).filter((campo) => horariosEditados.includes(campo));
       if (correccionesPendientes.length) throw new Error("Confirma cada corrección de horario antes de guardar.");
       const erroresHorarioEditado = Object.entries(erroresHorarioParaAprobar(negocio)).filter(([campo]) => horariosEditados.includes(campo));
       if (erroresHorarioEditado.length) throw new Error("Corrige los horarios ambiguos o no interpretables antes de guardar.");
+      if (alVolverAHorarioFijo) {
+        const camposDeHorario = new Set(["lunesViernes", "descansaSemana", "diasDescanso", "atiendeSabado", "sabado", "atiendeDomingo", "domingo", "festivos", "horarioFestivos"]);
+        const faltantes = Object.entries(validarFormularioNegocio(negocio)).filter(([campo]) => camposDeHorario.has(campo));
+        if (faltantes.length) throw new Error(faltantes[0][1]);
+      }
       if (!negocio.responsable.trim()) throw new Error("Debes escribir el nombre de la persona o responsable.");
       if (requiereDireccionLocal(negocio.tipoAtencion) && !negocio.direccion.trim()) throw new Error("Escribe la dirección del establecimiento para la atención en local.");
       if (negocio.especialidades.length === 0) throw new Error("Debes seleccionar al menos una especialidad.");
@@ -1003,7 +1013,7 @@ function Admin() {
               {negocio.telefono && !telefonoTieneFormatoValido(negocio.telefono) && <span className="error-campo" role="alert">El número guardado no cumple el formato de celular esperado. Se conserva tal como está si no lo cambias.</span>}
             </label>
 
-            <HorarioAtencionForm value={negocio} onChange={cambiarHorario} onHorarioChange={cambiarHorario} onConfirmarCorreccion={confirmarCorreccionHorario} disabled={guardandoNegocio} mostrarAdvertencias />
+            <HorarioAtencionForm value={negocio} onChange={cambiarHorario} onHorarioChange={cambiarHorario} onConfirmarCorreccion={confirmarCorreccionHorario} disabled={guardandoNegocio} mostrarAdvertencias administracion />
 
             {mensajeGuardadoAdmin && <p className={`mensaje-inscripcion ${mensajeGuardadoAdmin.tipo === "error" ? "error" : "guardado-exito"}`} role={mensajeGuardadoAdmin.tipo === "error" ? "alert" : "status"}>{mensajeGuardadoAdmin.texto}</p>}
             <button type="submit" disabled={guardandoNegocio || fotoProcesandoAdmin || (editando !== null && camposModificados.size === 0)}>{fotoProcesandoAdmin ? "Comprimiendo foto…" : guardandoNegocio ? "Guardando…" : editando !== null ? "💾 Guardar cambios" : "💾 Guardar negocio"}</button>

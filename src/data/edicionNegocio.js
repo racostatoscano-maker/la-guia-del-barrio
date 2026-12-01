@@ -28,6 +28,7 @@ const CAMPOS_DB = {
   nombreNegocio: "nombre_negocio", responsable: "responsable", grupo: "grupo",
   especialidades: "especialidades", otroEspecialidad: "otro_especialidad", descripcion: "descripcion",
   barrio: "barrio", tipoAtencion: "tipo_atencion", direccion: "direccion", telefono: "telefono",
+  modalidadHorario: "horario",
   lunesViernes: "lunes_viernes", sabado: "sabado", atiendeSabado: "sabado", domingo: "domingo", atiendeDomingo: "domingo", festivos: "festivos",
   horarioFestivos: "horario_festivos",
   foto: "foto_url",
@@ -37,10 +38,11 @@ export function construirPatchEdicionNegocio(datosSerializados, camposModificado
   const patch = {};
   for (const campo of camposModificados) {
     const columna = CAMPOS_DB[campo];
-    if (columna) patch[columna] = datosSerializados[columna];
+    if (columna && campo !== "modalidadHorario") patch[columna] = datosSerializados[columna];
   }
 
-  if (["lunesViernes", "descansaSemana", "diasDescanso", "sabado", "atiendeSabado", "domingo", "atiendeDomingo"].some((campo) => camposModificados.has(campo))) {
+  const camposHorarioEditados = ["lunesViernes", "descansaSemana", "diasDescanso", "sabado", "atiendeSabado", "domingo", "atiendeDomingo"].some((campo) => camposModificados.has(campo));
+  if (camposHorarioEditados || camposModificados.has("modalidadHorario")) {
     const horario = { ...horarioOriginal };
     if (["lunesViernes", "descansaSemana", "diasDescanso"].some((campo) => camposModificados.has(campo))) {
       for (const dia of ["lunes", "martes", "miercoles", "jueves", "viernes"]) horario[dia] = datosSerializados.horario?.[dia] ?? null;
@@ -48,7 +50,12 @@ export function construirPatchEdicionNegocio(datosSerializados, camposModificado
     }
     if (camposModificados.has("sabado") || camposModificados.has("atiendeSabado")) horario.sabado = datosSerializados.horario?.sabado ?? null;
     if (camposModificados.has("domingo") || camposModificados.has("atiendeDomingo")) horario.domingo = datosSerializados.horario?.domingo ?? null;
-    horario.horarios_originales_admin = datosSerializados.horario?.horarios_originales_admin || horario.horarios_originales_admin || {};
+    if (camposHorarioEditados) {
+      horario.horarios_originales_admin = datosSerializados.horario?.horarios_originales_admin || horario.horarios_originales_admin || {};
+    }
+    if (camposModificados.has("modalidadHorario")) {
+      horario.modalidad_atencion = datosSerializados.horario?.modalidad_atencion || "Horario fijo";
+    }
     patch.horario = horario;
   }
   if (camposModificados.has("festivos") || camposModificados.has("horarioFestivos")) {

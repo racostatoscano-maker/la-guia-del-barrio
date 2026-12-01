@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { supabase } from "../supabase";
-import { formatearHorarioVisible } from "../data/inscripciones";
+import { formatearHorarioVisible, textoModalidadHorario } from "../data/inscripciones";
 import { buscarNegociosPublicados, contarNegociosPorEspecialidad } from "../data/busquedaPublica";
 import { esEspecialidadOtros } from "../data/categorias";
 import { normalizarGrupoCatalogo } from "../data/catalogo";
@@ -577,6 +577,9 @@ function Destacados({
       const horario =
         negocio.horario || {};
 
+      const mensajeModalidad = textoModalidadHorario(negocio.modalidadHorario || horario.modalidad_atencion);
+      if (mensajeModalidad) return { abierto: false, texto: mensajeModalidad, horario: null };
+
       const horariosHoy =
         convertirHorarioSeguro(
           horario[dia]
@@ -661,6 +664,11 @@ function Destacados({
 
       const horario =
         negocio.horario || {};
+
+      const mensajeModalidad = textoModalidadHorario(negocio.modalidadHorario || horario.modalidad_atencion);
+      if (mensajeModalidad) {
+        return <div className="horario-completo"><strong>🕐 Horario de atención</strong><p>{mensajeModalidad}</p></div>;
+      }
 
       const diasSemana = [
         ["lunes", "Lunes"], ["martes", "Martes"],

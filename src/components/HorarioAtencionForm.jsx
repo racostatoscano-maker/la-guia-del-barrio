@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { advertenciasHorario } from "../data/inscripciones";
+import { MODALIDADES_HORARIO } from "../data/inscripciones";
 
 const DIAS_SEMANA = [
   ["lunes", "Lunes"], ["martes", "Martes"], ["miercoles", "Miércoles"],
@@ -8,7 +9,7 @@ const DIAS_SEMANA = [
 
 function atencionSoloWhatsApp(tipo) { return tipo === "Solo WhatsApp"; }
 
-export default function HorarioAtencionForm({ value, onChange, onHorarioChange, onConfirmarCorreccion, errores = {}, disabled = false, mostrarAdvertencias = false }) {
+export default function HorarioAtencionForm({ value, onChange, onHorarioChange, onConfirmarCorreccion, errores = {}, disabled = false, mostrarAdvertencias = false, administracion = false }) {
   const diasDescanso = Array.isArray(value.diasDescanso) ? value.diasDescanso : [];
   const descansa = value.descansaSemana === "Descansa determinados días";
   const trabajaEntreSemana = !descansa || diasDescanso.length < DIAS_SEMANA.length;
@@ -29,13 +30,30 @@ export default function HorarioAtencionForm({ value, onChange, onHorarioChange, 
       return cambio ? siguientes : actuales;
     });
   }, [avisosHorario]);
+  const modoHorario = MODALIDADES_HORARIO.includes(value.modalidadHorario) ? value.modalidadHorario : "Horario fijo";
+  const selectorModalidad = administracion && <label className="campo-inscripcion modalidad-horario-admin">
+    <span>¿Cómo atiende este negocio?</span>
+    <select value={modoHorario} onChange={(event) => onChange("modalidadHorario", event.target.value)} disabled={disabled}>
+      {MODALIDADES_HORARIO.map((modalidad) => <option key={modalidad}>{modalidad}</option>)}
+    </select>
+  </label>;
   if (atencionSoloWhatsApp(value.tipoAtencion)) {
-    return <section className="horario-atencion-form"><h3>Horarios de atención</h3><p className="ayuda-horario">Al atender únicamente por WhatsApp, no necesitas indicar horarios.</p></section>;
+    return <section className="horario-atencion-form"><h3>Horarios de atención</h3>{selectorModalidad}<p className="ayuda-horario">Al atender únicamente por WhatsApp, no necesitas indicar horarios.</p></section>;
+  }
+  if (administracion && modoHorario !== "Horario fijo") {
+    const texto = modoHorario === "Atención con cita previa"
+      ? "Este negocio acuerda la hora de atención directamente con cada cliente. No se requieren horarios diarios."
+      : "La disponibilidad cambia. El cliente debe consultar cuándo puede ser atendido. No se requieren horarios diarios.";
+    return <section className="horario-atencion-form">
+      <h3>Horarios de atención</h3>
+      {selectorModalidad}
+      <p className="ayuda-horario">{texto}</p>
+    </section>;
   }
   const campo = (label, nombre, placeholder, requerido = false) => (
     <label className={`campo-inscripcion ${errores[nombre] ? "con-error" : ""}`} key={nombre}>
       <span>{label}{requerido ? " *" : ""}</span>
-      <input value={value[nombre] || ""} onChange={(event) => (onHorarioChange || onChange)(nombre, event.target.value)} placeholder={placeholder} disabled={disabled} readOnly={mostrarAdvertencias && avisosHorario.some((aviso) => aviso.campo === nombre)} required={requerido} />
+      <input value={value[nombre] || ""} onChange={(event) => (onHorarioChange || onChange)(nombre, event.target.value)} placeholder={placeholder} disabled={disabled} required={requerido} />
       {errores[nombre] && <span className="error-campo" role="alert">{errores[nombre]}</span>}
     </label>
   );
@@ -55,6 +73,7 @@ export default function HorarioAtencionForm({ value, onChange, onHorarioChange, 
   return (
     <section className="horario-atencion-form">
       <h3>Horarios de atención</h3>
+      {selectorModalidad}
       <p className="ayuda-horario">Escribe el horario como lo entiendes. La administradora podrá revisarlo y corregirlo antes de publicar.</p>
       {avisosHorario.map((aviso) => (
         <div className="aviso-horario-libre" role="status" key={aviso.campo}>
